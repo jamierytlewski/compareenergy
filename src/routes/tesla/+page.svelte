@@ -1,0 +1,1 @@
+<a href="https://auth.tesla.com/oauth2/v3/authorize?response_type=code&client_id=cf395bf9-6191-45b9-9145-a1c21943f2f5&scope=openid+user_data+energy_device_data+offline_access&redirect_uri=http://localhost:5173/redirect&state=1111">Login</a>

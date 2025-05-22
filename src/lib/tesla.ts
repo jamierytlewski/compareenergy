@@ -1,0 +1,49 @@
+import { TESLA_TOKEN_URL, CLIENT_ID, CLIENT_SECRET, AUDIENCE } from '$env/static/private';
+import type { Product } from '../models/Product';
+import type { TeslaResponse } from '../models/TeslaResponse';
+import type { Token } from '../models/Token';
+import { supabase } from './supabaseClient';
+
+export async function refreshTeslaToken(refresh_token: string, uuid: string) {
+	const res = await fetch(TESLA_TOKEN_URL, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+		body: new URLSearchParams({
+			grant_type: 'refresh_token',
+			refresh_token,
+			client_id: CLIENT_ID,
+			client_secret: CLIENT_SECRET,
+			audience: AUDIENCE
+		})
+	});
+	if (!res.ok) {
+		const errorBody = await res.text();
+		console.error(`Failed to refresh token. Status: ${res.status}, Body: ${errorBody}`);
+		throw new Error(`Failed to refresh token: ${res.statusText} - ${errorBody}`);
+	}
+	const item = (await res.json()) as Token; // Parse JSON once
+
+	const { error: dbError } = await supabase
+		.from('Trmnl')
+		.update({
+			access_token: item.access_token,
+			refresh_token: item.refresh_token // Assuming refresh_token can also be updated/rotated
+		})
+		.eq('user_id', uuid);
+
+	if (dbError) {
+		console.error('Error updating token in Supabase for user', uuid, ':', dbError);
+		throw new Error('Failed to update token in database.', { cause: dbError });
+	}
+	return item; // Return the parsed token
+}
+
+export async function getProducts(access_token: string) {
+	const res = await fetch(`${AUDIENCE}/api/1/products`, {
+		headers: { Authorization: `Bearer ${access_token}` }
+	});
+	if (!res.ok) {
+		throw new Error('Failed to fetch products');
+	}
+	return (await res.json()) as TeslaResponse<Product[]>;
+}
