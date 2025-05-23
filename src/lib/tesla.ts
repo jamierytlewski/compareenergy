@@ -29,7 +29,7 @@ export async function refreshTeslaToken(refresh_token: string, uuid: string) {
 			access_token: item.access_token,
 			refresh_token: item.refresh_token // Assuming refresh_token can also be updated/rotated
 		})
-		.eq('user_id', uuid);
+		.eq('uuid', uuid);
 
 	if (dbError) {
 		console.error('Error updating token in Supabase for user', uuid, ':', dbError);

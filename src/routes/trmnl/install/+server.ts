@@ -30,16 +30,11 @@ export const GET: RequestHandler = async ({ url }) => {
 		console.log(`Attempting to upsert trmnl_access_token for user_id: ${trmnlAccessToken}`);
 		const { data: supabaseData, error: supabaseError } = await supabase
 			.from('Trmnl')
-			.upsert(
-				{
-					trmnl_access_token: trmnlAccessToken
-					// If this is an insert and other columns in 'Trmnl' are NOT NULL without defaults,
-					// you may need to provide them here or ensure your DB schema handles defaults.
-				},
-				{
-					onConflict: 'trmnl_access_token' // Assumes 'trmnl_access_token' is a unique key / primary key
-				}
-			)
+			.insert({
+				trmnl_access_token: trmnlAccessToken
+				// If this is an insert and other columns in 'Trmnl' are NOT NULL without defaults,
+				// you may need to provide them here or ensure your DB schema handles defaults.
+			})
 			.select(); // Optional: to get back the inserted/updated row(s)
 
 		if (supabaseError) {
@@ -56,6 +51,8 @@ export const GET: RequestHandler = async ({ url }) => {
 		);
 		// Consider redirecting to an error page if these are missing.
 	}
+
+	console.log('Installation callback URL:', installation_callback_url);
 
 	return new Response(null, {
 		status: 302,

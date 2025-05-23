@@ -42,11 +42,11 @@ export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
 	// Insert the token data into Supabase
 	const { error } = await supabase
 		.from('Trmnl') // Replace 'tokens' with your actual table name
-		.insert({
+		.update({
 			access_token: item.access_token,
-			refresh_token: item.refresh_token, // Assuming refresh_token is part of the Token type
-			user: uuid // Replace with actual user ID or other identifier
-		});
+			refresh_token: item.refresh_token // Assuming refresh_token is part of the Token type
+		})
+		.eq('uuid', uuid);
 
 	if (error) {
 		console.error('Error inserting into Supabase:', error);

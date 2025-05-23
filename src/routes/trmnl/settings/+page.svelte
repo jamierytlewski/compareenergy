@@ -27,8 +27,9 @@
         authUrl = `${baseUrl}?${params.toString()}`;
     });
 </script>
-{#if uuid && data.data === null} 
-    <a href={authUrl}>Login with Tesla</a> 
+<h1 class="text-3xl">Pwrwll Energy App</h1>
+{#if uuid && data.data?.access_token === null} 
+    <div><a href={authUrl} class="bg-red-700 text-white font-bold py-2 px-4 rounded p-4 inline-block">Login with Tesla</a></div>
 {:else if data.data?.energy_site_id === null}
     <p>No Energy Site ID Found</p>
     <p>

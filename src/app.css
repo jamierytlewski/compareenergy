@@ -1,1 +1,19 @@
 @import 'tailwindcss';
+
+@theme {
+	--font-figtree: 'Figtree', sans-serif;
+}
+
+.figtree-300 {
+	font-family: 'Figtree', sans-serif;
+	font-optical-sizing: auto;
+	font-weight: 300;
+	font-style: normal;
+}
+
+.figtree-500 {
+	font-family: 'Figtree', sans-serif;
+	font-optical-sizing: auto;
+	font-weight: 500;
+	font-style: normal;
+}

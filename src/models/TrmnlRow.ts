@@ -1,7 +1,7 @@
 import type { Token } from './Token';
 
 export interface TrmnlRow extends Token {
-	user_id: string;
+	uuid: string;
 	created_at: string;
 	energy_site_id: string;
 	access_token: string;

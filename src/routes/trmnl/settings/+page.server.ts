@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ url, cookies }) => {
 	const { data, error: dbError } = await supabase
 		.from('Trmnl')
 		.select('*')
-		.eq('user_id', uuid)
+		.eq('uuid', uuid)
 		.maybeSingle<TrmnlRow>();
 
 	if (dbError) {

@@ -20,15 +20,15 @@ export const POST: RequestHandler = async ({ request }) => {
 	}
 	// 2. parse form data
 	const form = await request.formData();
-	const user_uuid = form.get('user_uuid') as string | null;
-	if (!user_uuid) {
+	const uuid = form.get('uuid') as string | null;
+	if (!uuid) {
 		throw kitError(400, 'Missing user_uuid in form data');
 	}
 
 	// collect any other form fields as filter params for Trmnl
 	const filters: Record<string, string> = {};
 	for (const [key, value] of form.entries()) {
-		if (key !== 'user_uuid' && typeof value === 'string') {
+		if (key !== 'uuid' && typeof value === 'string') {
 			filters[key] = value;
 		}
 	}
@@ -38,7 +38,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	const { data, error: dbError } = await supabase
 		.from('Trmnl')
 		.select('*')
-		.eq('user_id', user_uuid)
+		.eq('uuid', uuid)
 		.order('created_at', { ascending: false })
 		.single<TrmnlRow>();
 	if (dbError || !data) return json({ error: 'No token found for user' });
@@ -54,7 +54,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
 	if (expired) {
 		try {
-			const newToken = await refreshTeslaToken(data.refresh_token, user_uuid);
+			const newToken = await refreshTeslaToken(data.refresh_token, uuid);
 			data.access_token = newToken.access_token;
 		} catch {
 			return kitError(500, 'Failed to refresh token');

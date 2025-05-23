@@ -46,7 +46,7 @@ export const actions: Actions = {
 		const { error, data } = await supabase
 			.from('Trmnl')
 			.update({ energy_site_id })
-			.eq('user_id', uuid)
+			.eq('uuid', uuid)
 			.select();
 
 		if (error) {
