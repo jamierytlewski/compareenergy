@@ -20,7 +20,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	}
 	// 2. parse form data
 	const form = await request.formData();
-	const uuid = form.get('uuid') as string | null;
+	const uuid = form.get('user_uuid') as string | null;
 	if (!uuid) {
 		throw kitError(400, 'Missing user_uuid in form data');
 	}
