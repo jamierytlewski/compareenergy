@@ -9,12 +9,12 @@ import type { IntervalList } from '../../../models/UtilityApi/IntervalList';
 export const POST: RequestHandler = async ({ request }) => {
 	const response = (await request.json()) as Webhook;
 
-	// const { error } = await supabase.from('UtilityApiWebhook').insert({
-	// 	data: response
-	// });
-	// if (error) {
-	// 	console.error('Error inserting into Supabase:', error);
-	// }
+	const { error } = await supabase.from('UtilityApiWebhook').insert({
+		data: response
+	});
+	if (error) {
+		console.error('Error inserting into Supabase:', error);
+	}
 
 	response.events.forEach(async (event) => {
 		if (event.type === 'meter_historical_collection_finished_successful') {
