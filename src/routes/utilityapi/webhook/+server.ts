@@ -17,7 +17,10 @@ export const POST: RequestHandler = async ({ request }) => {
 	}
 
 	response.events.forEach(async (event) => {
-		if (event.type === 'meter_historical_collection_finished_successful') {
+		if (
+			event.type === 'meter_historical_collection_finished_successful' ||
+			event.type === 'meter_intervals_added'
+		) {
 			const { data, error } = await supabase
 				.from('UtilityApiIntervals')
 				.select('start')
