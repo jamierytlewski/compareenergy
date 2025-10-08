@@ -11,6 +11,8 @@
 		"dev:bun": "vite dev",
 		"build": "vite build",
 		"preview": "vite preview",
+		"deploy": "bun run build && bunx wrangler pages deploy .svelte-kit/cloudflare",
+		"deploy:prod": "bun run build && bunx wrangler pages deploy .svelte-kit/cloudflare --project-name compareenergy",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"format": "prettier --write .",
