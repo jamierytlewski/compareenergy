@@ -36,3 +36,23 @@ npm run build
 You can preview the production build with `npm run preview`.
 
 > To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+
+## Using Bun
+
+This project can be developed and tested with [Bun](https://bun.sh). After installing Bun (`curl -fsSL https://bun.sh/install | bash`), install dependencies and start the dev server:
+
+```bash
+bun install
+bun run dev
+```
+
+Run checks and tests:
+
+```bash
+bun run check
+bun run test        # unit + e2e
+bun run test:unit   # just unit tests (vitest)
+bun run test:e2e    # playwright tests
+```
+
+You can still use `npm`/`yarn`/`pnpm` if desired; Bun will read the same `package.json`.

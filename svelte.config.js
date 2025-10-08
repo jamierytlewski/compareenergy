@@ -6,6 +6,10 @@ const config = {
 	// Consult https://svelte.dev/docs/kit/integrations
 	// for more information about preprocessors
 	preprocess: vitePreprocess(),
+	// Enable Svelte 5 runes mode (disables legacy reactivity compatibility layer)
+	compilerOptions: {
+		runes: true
+	},
 
 	kit: {
 		// adapter-auto only supports some environments, see https://svelte.dev/docs/kit/adapter-auto for a list.
