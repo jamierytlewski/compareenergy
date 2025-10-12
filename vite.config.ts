@@ -5,6 +5,6 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
 	plugins: [sveltekit(), tailwindcss()],
 	server: {
-		allowedHosts: ['energy.rytlew.ski', 'trmnl.rytlew.ski', 'localhost']
+		allowedHosts: ['energy.rytlew.ski', 'local.rytlew.ski', 'localhost']
 	}
 });

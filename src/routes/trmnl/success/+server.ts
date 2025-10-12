@@ -16,6 +16,8 @@ export const POST: RequestHandler = async ({ request }) => {
 	const user = await request.json();
 	const uuid = user.user.uuid;
 
+	console.log('Received TRMNL webhook for user UUID:', uuid);
+
 	const { error, data } = await supabase
 		.from('Trmnl')
 		.update({ uuid: uuid })

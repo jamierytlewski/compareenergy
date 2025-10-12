@@ -24,7 +24,7 @@ const config = {
 			}
 		}),
 		csrf: {
-			trustedOrigins: ['https://energy.rytlew.ski', 'https://trmnl.rytlew.ski']
+			trustedOrigins: ['https://energy.rytlew.ski', 'https://local.rytlew.ski']
 		}
 	}
 };

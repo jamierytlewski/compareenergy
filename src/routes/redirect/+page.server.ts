@@ -47,7 +47,7 @@ export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
 			refresh_token: item.refresh_token // Assuming refresh_token is part of the Token type
 		})
 		.eq('uuid', uuid);
-
+	console.log('Supabase insert result:', { error });
 	if (error) {
 		console.error('Error inserting into Supabase:', error);
 		return { code, error: 'Failed to save tokens to database' };
