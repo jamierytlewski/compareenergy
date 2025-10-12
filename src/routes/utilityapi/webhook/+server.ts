@@ -2,42 +2,47 @@ import type { Webhook } from '../../../models/UtilityApi/WebHook';
 import type { RequestHandler } from './$types';
 
 import { UTILITY_API_BASE_URL, UTILITY_API_KEY } from '$env/static/private';
-import type { Intervals } from '../../../models/UtilityApi/Intervals';
 import { supabase } from '$lib/supabaseClient';
 import type { IntervalList } from '../../../models/UtilityApi/IntervalList';
 
 export const POST: RequestHandler = async ({ request }) => {
 	const response = (await request.json()) as Webhook;
-
 	const { error } = await supabase.from('UtilityApiWebhook').insert({
 		data: response
 	});
 	if (error) {
 		console.error('Error inserting into Supabase:', error);
 	}
-
-	response.events.forEach(async (event) => {
+	for (const event of response.events) {
+		console.log('Processing event:', event.type);
 		if (
 			event.type === 'meter_historical_collection_finished_successful' ||
 			event.type === 'meter_intervals_added'
 		) {
-			const { data, error } = await supabase
-				.from('UtilityApiIntervals')
-				.select('start')
-				.order('start', { ascending: false })
-				.eq('meter_uid', event.meter_uid)
-				.limit(1)
-				.single();
+			try {
+				const { data, error } = await supabase
+					.from('UtilityApiIntervals')
+					.select('start')
+					.order('start', { ascending: false })
+					.eq('meter_uid', event.meter_uid)
+					.limit(1);
 
-			if (error) {
-				console.error('Error fetching latest start from Supabase:', error);
-				return;
-			}
-			console.log('Latest start from Supabase:', data);
-			let next: string | null =
-				`${UTILITY_API_BASE_URL}/intervals?meters=${event.meter_uid}&start=${data?.start.slice(0, 10)}&limit=1&order=earliest_first`;
-			while (next !== null) {
-				next = await updateIntervalsInSupabase(next, event.meter_uid);
+				console.log('Fetching latest start from Supabase for meter_uid:', event.meter_uid);
+
+				if (error) {
+					console.error('Error fetching latest start from Supabase:', error);
+					continue;
+				}
+				const latestRecord = data && data.length > 0 ? data[0] : null;
+
+				console.log('Latest start from Supabase:', latestRecord);
+				let next: string | null =
+					`${UTILITY_API_BASE_URL}/intervals?meters=${event.meter_uid}&start=${latestRecord?.start.slice(0, 10)}&limit=1&order=earliest_first`;
+				while (next !== null) {
+					next = await updateIntervalsInSupabase(next, event.meter_uid);
+				}
+			} catch (err) {
+				console.error('Error processing meter event:', err);
 			}
 		}
 		if (event.type === 'archive') {
@@ -47,8 +52,8 @@ export const POST: RequestHandler = async ({ request }) => {
 				next = await updateIntervalsInSupabase(next, event.meter_uid);
 			}
 		}
-	});
-	//console.log(response);
+	}
+	console.log('response', response);
 
 	return new Response('Webhook received', { status: 200 });
 };
@@ -64,7 +69,7 @@ async function updateIntervalsInSupabase(url: string, meter_uid: string) {
 	});
 	const intervalData = (await res.json()) as IntervalList;
 
-	intervalData.intervals.forEach(async (intervals: Intervals) => {
+	for (const intervals of intervalData.intervals) {
 		const readingsWithMeter = intervals.readings.map((reading) => ({
 			start: reading.start,
 			end: reading.end,
@@ -81,6 +86,6 @@ async function updateIntervalsInSupabase(url: string, meter_uid: string) {
 		if (error) {
 			console.error('Error upserting into Supabase:', error);
 		}
-	});
+	}
 	return intervalData.next;
 }
