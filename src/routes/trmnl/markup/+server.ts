@@ -128,8 +128,8 @@ export const POST: RequestHandler = async ({ request }) => {
 		totals.consumer_energy_imported_from_solar;
 	console.log('Totals:', totals);
 
-	return json({
-		markup: `<div class="layout layout--col layout--stretch">
+	const response = json({
+		markup: `<div class="view view--full"><div class="layout layout--col layout--stretch">
   <div class="grid grid--cols-2 gap--large">
     <div class="grid">
       <div class="col col--span-1 col--center">
@@ -225,11 +225,12 @@ export const POST: RequestHandler = async ({ request }) => {
 
 <div class="title_bar">
   <img class="image" src="https://usetrmnl.com/images/plugins/profitwell--render.svg">
-  <span class="title">Pwrwll</span>
-  <span class="instance">rytlew.ski</span>
+  <span class="title">PwrWll</span>
+  <span class="instance">jamie.rytlew.ski</span>
+</div>
 </div>
 `,
-		markup_half_horizontal: `<div class="layout layout--col layout--stretch">
+		markup_half_horizontal: `<div class="view view--half_horizontal"><div class="layout layout--col layout--stretch">
   <div class="grid grid--cols-2 gap--large">
     <div class="grid">
       <div class="col col--span-1 col--center">
@@ -249,7 +250,7 @@ export const POST: RequestHandler = async ({ request }) => {
       <div class="col col--center col--span-3">
         <div class="item">
           <div class="content">
-            <span class="value value--medium value--tnums">18.2kwh</span>
+            <span class="value value--medium value--tnums">${(totals.solar_energy_exported / 1000).toFixed(1)}</span>
             <span class="label">Energy Produced</span>
           </div>
         </div>
@@ -259,7 +260,7 @@ export const POST: RequestHandler = async ({ request }) => {
       <div class="col col--center col--span-3">
         <div class="item ">
           <div class="content">
-            <span class="value value--medium value--tnums">78%</span>
+            <span class="value value--medium value--tnums">${status.response.percentage_charged.toFixed(1)}%</span>
             <span class="label">Battery Percentage</span>
           </div>
         </div>
@@ -282,7 +283,7 @@ export const POST: RequestHandler = async ({ request }) => {
       <div class="col col--center col--span-3">
         <div class="item ">
           <div class="content">
-            <span class="value value--medium value--tnums">18.2kwh</span>
+            <span class="value value--medium value--tnums">${(energyUsage / 1000).toFixed(1)}kwh</span>
             <span class="label">Energy Used</span>
           </div>
         </div>
@@ -293,7 +294,7 @@ export const POST: RequestHandler = async ({ request }) => {
         <div class="row">
           <div class="item">
             <div class="content">
-              <span class="value value--small">18.2kwh</span>
+              <span class="value value--small">${(totals.grid_energy_imported / 1000).toFixed(1)}kwh</span>
               <span class="label">Energy Imported</span>
             </div>
           </div>
@@ -301,7 +302,7 @@ export const POST: RequestHandler = async ({ request }) => {
         <div class="row">
           <div class="item">
             <div class="content">
-              <span class="value value--small">18.2kwh</span>
+              <span class="value value--small">${(totals.grid_energy_exported_from_battery / 1000).toFixed(1)}kwh</span>
               <span class="label">Energy Exported</span>
             </div>
           </div>
@@ -325,11 +326,214 @@ export const POST: RequestHandler = async ({ request }) => {
 
 <div class="title_bar">
   <img class="image" src="https://usetrmnl.com/images/plugins/profitwell--render.svg">
-  <span class="title">ProfitWell</span>
-  <span class="instance">Fomo.com</span>
+  <span class="title">PwrWll</span>
+  <span class="instance">jamie.rytlew.ski</span>
+</div>
 </div>
 `,
-		markup_half_vertical: '<div class="view view--half_vertical">Your content</div>',
-		markup_quadrant: '<div class="view view--quadrant">Your content</div>'
+		markup_half_vertical: `<div class="view view--half_vertical">
+    <div class="layout layout--col layout--stretch">
+  <div class="grid grid--cols-1 gap--large">
+    <div class="grid">
+      <div class="col col--span-1 col--center">
+        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun-icon lucide-sun">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2" />
+          <path d="M12 20v2" />
+          <path d="m4.93 4.93 1.41 1.41" />
+          <path d="m17.66 17.66 1.41 1.41" />
+          <path d="M2 12h2" />
+          <path d="M20 12h2" />
+          <path d="m6.34 17.66-1.41 1.41" />
+          <path d="m19.07 4.93-1.41 1.41" />
+        </svg>
+
+      </div>
+      <div class="col col--center col--span-3">
+        <div class="item">
+          <div class="content">
+            <span class="value value--large value--tnums">${(totals.solar_energy_exported / 1000).toFixed(1)}</span>
+            <span class="label">Energy Produced</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="col col--center col--span-1 flex flex--end">
+        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-smartphone-charging-icon lucide-smartphone-charging">
+          <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+          <path d="M12.667 8 10 12h4l-2.667 4" />
+        </svg>
+      </div>
+      <div class="col col--center col--span-3">
+        <div class="item ">
+          <div class="content">
+            <span class="value value--large value--tnums">${status.response.percentage_charged.toFixed(1)}%</span>
+            <span class="label">Battery Percentage</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="col--span-1 col col--center">
+        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house-icon lucide-house">
+          <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+          <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        </svg>
+      </div>
+      <div class="col col--center col--span-3">
+        <div class="item ">
+          <div class="content">
+            <span class="value value--large value--tnums">${(energyUsage / 1000).toFixed(1)}kwh</span>
+            <span class="label">Energy Used</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="col--span-1 col col--center flex flex--end">
+          <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-utility-pole-icon lucide-utility-pole">
+            <path d="M12 2v20" />
+            <path d="M2 5h20" />
+            <path d="M3 3v2" />
+            <path d="M7 3v2" />
+            <path d="M17 3v2" />
+            <path d="M21 3v2" />
+            <path d="m19 5-7 7-7-7" />
+          </svg>
+        </div>
+      <div class="col col--center col--span-3">
+        <div class="row">
+          <div class="item">
+            <div class="content">
+              <span class="value value--small">${(totals.grid_energy_imported / 1000).toFixed(1)}kwh</span>
+              <span class="label">Energy Imported</span>
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="item">
+            <div class="content">
+              <span class="value value--small">${(totals.grid_energy_exported_from_battery / 1000).toFixed(1)}kwh</span>
+              <span class="label">Energy Exported</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="title_bar">
+  <img class="image" src="https://usetrmnl.com/images/plugins/profitwell--render.svg">
+  <span class="title">PwrWll</span>
+  <span class="instance">jamie.rytlew.ski</span>
+</div>
+    </div>`,
+		markup_quadrant: `<div class="view  view--quadrant">
+      <div class="layout layout--col layout--stretch">
+        <div class="grid grid--cols-2">
+          <div class="grid">
+            <div class="col col--span-1 col--center">
+              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun-icon lucide-sun">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" />
+                <path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" />
+                <path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" />
+                <path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" />
+                <path d="m19.07 4.93-1.41 1.41" />
+              </svg>
+
+            </div>
+            <div class="col col--center col--span-3">
+              <div class="item">
+                <div class="content">
+                  <span class="value value--small">${(totals.solar_energy_exported / 1000).toFixed(1)}kwh</span>
+                  <span class="label">Produced</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="grid">
+
+            <div class="col col--center col--span-3">
+              <div class="item ">
+                <div class="content">
+                  <span class="value value--small value--tnums">${status.response.percentage_charged.toFixed(1)}%</span>
+                  <span class="label">Battery</span>
+                </div>
+              </div>
+            </div>
+            <div class="col col--center col--span-1 flex">
+              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-smartphone-charging-icon lucide-smartphone-charging">
+                <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+                <path d="M12.667 8 10 12h4l-2.667 4" />
+              </svg>
+            </div>
+          </div>
+          <div class="grid">
+            <div class="col--span-1 col col--center">
+              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house-icon lucide-house">
+                <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+                <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+              </svg>
+            </div>
+            <div class="col col--center col--span-3">
+              <div class="item ">
+                <div class="content">
+                  <span class="value value--small">${(energyUsage / 1000).toFixed(1)}kwh</span>
+                  <span class="label">Used</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="grid">
+            <div class="col col--center col--span-3">
+              <div class="row">
+                <div class="item">
+                  <div class="content">
+                    <span class="value value--xsmall">${(totals.grid_energy_imported / 1000).toFixed(1)}kwh</span>
+                    <span class="label">Imported</small>
+                  </div>
+                </div>
+              </div>
+              <div class="row">
+                <div class="item">
+                  <div class="content">
+                    <span class="value value--xsmall">${(totals.solar_energy_exported / 1000).toFixed(1)}kwh</span>
+                    <span class="label">Exported</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="col--span-1 col col--center flex flex--end">
+              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-utility-pole-icon lucide-utility-pole">
+                <path d="M12 2v20" />
+                <path d="M2 5h20" />
+                <path d="M3 3v2" />
+                <path d="M7 3v2" />
+                <path d="M17 3v2" />
+                <path d="M21 3v2" />
+                <path d="m19 5-7 7-7-7" />
+              </svg>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div class="title_bar">
+  <img class="image" src="https://usetrmnl.com/images/plugins/profitwell--render.svg">
+  <span class="title">PwrWll</span>
+  <span class="instance">jamie.rytlew.ski</span>
+</div>
+    </div>`
 	});
+	response.headers.set('Cache-Control', 'no-store');
+	return response;
 };
