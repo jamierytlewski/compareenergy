@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
     import { page } from '$app/state';
 
     import type { PageProps } from './$types';
@@ -14,13 +15,15 @@
         // Get the UUID from query parameter
         uuid = page.url.searchParams.get('uuid');
         
+        const redirectUrl = page.url.origin + '/redirect';
+
         // Base OAuth URL
         const baseUrl = "https://auth.tesla.com/oauth2/v3/authorize";
         const params = new URLSearchParams({
             response_type: 'code',
             client_id: 'cf395bf9-6191-45b9-9145-a1c21943f2f5',
             scope: 'openid user_data energy_device_data offline_access',
-            redirect_uri: 'http://localhost:5173/redirect',
+            redirect_uri: redirectUrl,
             state: uuid ?? '' // Pass the UUID as state
         });
         
@@ -33,12 +36,10 @@
 {:else if data.data?.energy_site_id === null}
     <p>No Energy Site ID Found</p>
     <p>
-        <a href="/tesla/list">
+        <a href={resolve("/tesla/list")}>
             Add Energy
         </a>
     </p>
-<pre>{JSON.stringify(data.data, null, 2)}</pre>
-
 {:else} 
     <p>Data should be flowing in</p> 
 {/if}

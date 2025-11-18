@@ -1,4 +1,5 @@
 import { TESLA_TOKEN_URL, CLIENT_ID, CLIENT_SECRET, AUDIENCE } from '$env/static/private';
+import type { Me } from '../models/Me';
 import type { Product } from '../models/Product';
 import type { TeslaResponse } from '../models/TeslaResponse';
 import type { Token } from '../models/Token';
@@ -11,11 +12,18 @@ export async function refreshTeslaToken(refresh_token: string, uuid: string) {
 		body: new URLSearchParams({
 			grant_type: 'refresh_token',
 			refresh_token,
-			client_id: CLIENT_ID,
-			client_secret: CLIENT_SECRET,
-			audience: AUDIENCE
+			client_id: CLIENT_ID
 		})
 	});
+
+	console.log(
+		'Response status from token refresh:',
+		refresh_token,
+		CLIENT_ID,
+		CLIENT_SECRET,
+		TESLA_TOKEN_URL,
+		AUDIENCE
+	);
 	if (!res.ok) {
 		const errorBody = await res.text();
 		console.error(`Failed to refresh token. Status: ${res.status}, Body: ${errorBody}`);
@@ -36,6 +44,16 @@ export async function refreshTeslaToken(refresh_token: string, uuid: string) {
 		throw new Error('Failed to update token in database.', { cause: dbError });
 	}
 	return item; // Return the parsed token
+}
+
+export async function me(access_token: string) {
+	const res = await fetch(`${AUDIENCE}/api/1/users/me`, {
+		headers: { Authorization: `Bearer ${access_token}` }
+	});
+	if (!res.ok) {
+		throw new Error('Failed to fetch products');
+	}
+	return (await res.json()) as TeslaResponse<Me>;
 }
 
 export async function getProducts(access_token: string) {

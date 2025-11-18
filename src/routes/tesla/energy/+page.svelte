@@ -6,7 +6,5 @@
 
 <main>
     <h1>Tesla List</h1>
-    {#if data}
-        <pre>{JSON.stringify(data, null, 2)}</pre>
-    {/if}
+ 
 </main>

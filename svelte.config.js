@@ -20,11 +20,16 @@ const config = {
 			// for information about creating a Worker site
 			routes: {
 				include: ['/*'],
-				exclude: ['<all>']
+				exclude: ['<build>', '<prerendered>']
 			}
 		}),
 		csrf: {
-			trustedOrigins: ['https://energy.rytlew.ski', 'https://local.rytlew.ski']
+			trustedOrigins: [
+				'https://energy.rytlew.ski',
+				'https://local.rytlew.ski',
+				'https://trmnl-dsv.pages.dev'
+			],
+			checkOrigin: false
 		}
 	}
 };

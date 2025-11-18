@@ -9,6 +9,9 @@ import type { EnergyHistory, TimeSeries } from '../../../models/EnergyHistory';
 import type { LiveStatus } from '../../../models/LiveStatus';
 
 export const POST: RequestHandler = async ({ request }) => {
+	console.log('POST /trmnl/markup called', request);
+	console.log('Length', request.headers.get('content-length'));
+
 	// 1. extract and validate Authorization header
 	const authHeader = request.headers.get('authorization');
 	if (!authHeader) {

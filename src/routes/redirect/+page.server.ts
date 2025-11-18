@@ -10,13 +10,17 @@ import {
 import type { Token } from '../../models/Token';
 import { createClient } from '@supabase/supabase-js';
 import { redirect } from '@sveltejs/kit';
+import { drizzle } from 'drizzle-orm/d1';
+import { usersTable } from '../../db/schema';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
 	const code = url.searchParams.get('code');
 	const uuid = url.searchParams.get('state');
-	console.log(code);
+
+	const redirectUri = `${url.origin}/redirect`;
+
 	const res = await fetch(`${TESLA_TOKEN_URL}`, {
 		method: 'POST',
 		headers: {
@@ -28,7 +32,7 @@ export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
 			client_id: CLIENT_ID,
 			client_secret: CLIENT_SECRET,
 			audience: AUDIENCE,
-			redirect_uri: 'http://localhost:5173/redirect'
+			redirect_uri: redirectUri
 		})
 	});
 	const item = (await res.json()) as Token;
@@ -39,20 +43,24 @@ export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
 		path: '/'
 	});
 
-	// Insert the token data into Supabase
-	const { error } = await supabase
-		.from('Trmnl') // Replace 'tokens' with your actual table name
-		.update({
-			access_token: item.access_token,
-			refresh_token: item.refresh_token // Assuming refresh_token is part of the Token type
-		})
-		.eq('uuid', uuid);
-	console.log('Supabase insert result:', { error });
-	if (error) {
-		console.error('Error inserting into Supabase:', error);
-		return { code, error: 'Failed to save tokens to database' };
+	if (uuid) {
+		// Insert the token data into Supabase
+		const { error } = await supabase
+			.from('Trmnl') // Replace 'tokens' with your actual table name
+			.update({
+				access_token: item.access_token,
+				refresh_token: item.refresh_token // Assuming refresh_token is part of the Token type
+			})
+			.eq('uuid', uuid);
+		console.log('Supabase insert result:', { error });
+		if (error) {
+			console.error('Error inserting into Supabase:', error);
+			return { code, error: 'Failed to save tokens to database' };
+		}
+
+		// Redirect to the settings page with the uuid
+		throw redirect(303, `/trmnl/settings?uuid=${uuid}`);
 	}
 
-	// Redirect to the settings page with the uuid
-	throw redirect(303, `/trmnl/settings?uuid=${uuid}`);
+	throw redirect(303, '/tesla/me');
 };
