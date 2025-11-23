@@ -30,7 +30,7 @@
         authUrl = `${baseUrl}?${params.toString()}`;
     });
 </script>
-<h1 class="text-3xl">Pwrwll Energy App</h1>
+<h1 class="text-3xl mb-4">Pwrwll Energy App</h1>
 {#if uuid && data.data?.access_token === null} 
     <div><a href={authUrl} class="bg-red-700 text-white font-bold py-2 px-4 rounded p-4 inline-block">Login with Tesla</a></div>
 {:else if data.data?.energy_site_id === null}

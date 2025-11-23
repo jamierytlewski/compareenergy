@@ -11,7 +11,7 @@
 			"binding": "compare_energy",
 			"database_name": "compare_energy",
 			"database_id": "2c887aaf-0a01-4ad7-a429-1fdee9f9d948",
-			"remote": false,
+			"remote": true,
 			"migrations_dir": "drizzle/migrations"
 		}
 	]

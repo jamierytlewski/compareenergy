@@ -6,5 +6,5 @@
 
 <main>
     <h1>Tesla List</h1>
- 
+    <code>{JSON.stringify(data)}</code>
 </main>

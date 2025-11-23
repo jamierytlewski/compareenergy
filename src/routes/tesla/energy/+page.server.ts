@@ -7,7 +7,7 @@ export const load: PageServerLoad = async ({ cookies, fetch }) => {
 	const access_token = cookies.get('access_token');
 
 	const res = await fetch(
-		`${AUDIENCE}/api/1/energy_sites/2252367786074084/calendar_history?kind=energy&period=day&start_date=2025-02-25T00:00:00-05:00&time_zone=America/Detroit`,
+		`${AUDIENCE}/api/1/energy_sites/2252367786074084/calendar_history?kind=energy&period=day&start_date=2024-11-01T00:00:00Z&end_date=2024-11-15T00:00:00Z&time_zone=America/Detroit`,
 		{
 			headers: {
 				Authorization: `Bearer ${access_token}`

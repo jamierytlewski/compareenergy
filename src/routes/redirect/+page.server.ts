@@ -43,6 +43,10 @@ export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
 		path: '/'
 	});
 
+	cookies.set('refresh_token', item.refresh_token, {
+		path: '/'
+	});
+
 	if (uuid) {
 		// Insert the token data into Supabase
 		const { error } = await supabase
