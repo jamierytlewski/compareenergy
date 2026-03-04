@@ -7,8 +7,10 @@ import { AUDIENCE } from '$env/static/private';
 import type { TeslaResponse } from '../../../models/TeslaResponse';
 import type { EnergyHistory, TimeSeries } from '../../../models/EnergyHistory';
 import type { LiveStatus } from '../../../models/LiveStatus';
+import { upsertEnergyData } from '../../../db/energy';
+import { drizzle } from 'drizzle-orm/d1';
 
-export const POST: RequestHandler = async ({ request }) => {
+export const POST: RequestHandler = async ({ request, platform }) => {
 	console.log('POST /trmnl/markup called', request);
 	console.log('Length', request.headers.get('content-length'));
 
@@ -73,6 +75,11 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 	);
 	const item = (await res.json()) as TeslaResponse<EnergyHistory>;
+
+	if (platform?.env?.compare_energy && item?.response?.time_series) {
+		const db = drizzle(platform.env.compare_energy);
+		await upsertEnergyData(db, data.energy_site_id, item.response.time_series);
+	}
 
 	const resStatus = await fetch(
 		`${AUDIENCE}/api/1/energy_sites/${data.energy_site_id}/live_status`,

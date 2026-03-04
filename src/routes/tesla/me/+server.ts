@@ -1,7 +1,7 @@
 import { drizzle } from 'drizzle-orm/d1';
 import { usersTable } from '../../../db/schema';
-import { eq } from 'drizzle-orm';
 import { me } from '$lib/tesla';
+import { redirect } from '@sveltejs/kit';
 
 export const GET = async ({ cookies, platform }) => {
 	const access_token = cookies.get('access_token');
@@ -10,7 +10,7 @@ export const GET = async ({ cookies, platform }) => {
 
 	const meResponse = await me(access_token || '');
 
-	const db = drizzle(platform.env.compare_energy);
+	const db = drizzle(platform!.env.compare_energy);
 
 	const email = meResponse.response.email;
 	try {
@@ -27,5 +27,9 @@ export const GET = async ({ cookies, platform }) => {
 	} catch (e) {
 		console.error('Error inserting/updating user:', e);
 	}
-	return new Response('Tesla Me Server Endpoint');
+	
+	// Set an email cookie for subsequent requests to identify the user
+	cookies.set('email', email, { path: '/' });
+	
+	throw redirect(303, '/tesla/sites');
 };

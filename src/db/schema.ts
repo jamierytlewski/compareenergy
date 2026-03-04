@@ -1,4 +1,4 @@
-import { int, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { int, real, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
 export const usersTable = sqliteTable('users_table', {
 	id: int().primaryKey({ autoIncrement: true }),
@@ -9,6 +9,7 @@ export const usersTable = sqliteTable('users_table', {
 
 export const energyTable = sqliteTable('tesla_energy_table', {
 	id: int().primaryKey({ autoIncrement: true }),
+	site_id: text().notNull(),
 	timestamp: text().notNull(),
 	solar_energy_exported: real(),
 	generator_energy_exported: real(),
@@ -26,4 +27,15 @@ export const energyTable = sqliteTable('tesla_energy_table', {
 	consumer_energy_imported_from_solar: real(),
 	consumer_energy_imported_from_battery: real(),
 	consumer_energy_imported_from_generator: real()
+}, (table) => {
+	return {
+		siteTimestampUnique: unique('site_timestamp_unique').on(table.site_id, table.timestamp)
+	};
+});
+
+export const userEnergySitesTable = sqliteTable('user_energy_sites', {
+	id: int().primaryKey({ autoIncrement: true }),
+	user_email: text().notNull(),
+	site_id: text().notNull(),
+	site_name: text()
 });

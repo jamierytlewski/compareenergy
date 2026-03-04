@@ -1,7 +1,5 @@
-/* eslint-disable svelte/no-navigation-without-resolve */
 <script lang="ts">
-	import { resolve } from '$app/paths';
-    import { page } from '$app/state';
+	import { page } from '$app/state';
 
     import type { PageProps } from './$types';
 
@@ -28,5 +26,5 @@
         authUrl = `${baseUrl}?${params.toString()}`;
     });
 </script>
-<h1 class="text-3xl">Pwrwll Energy App</h1>
+<h1 class="text-3xl">Tesla Save Data</h1>
 <div><a href={authUrl} class="bg-red-700 text-white font-bold py-2 px-4 rounded p-4 inline-block">Login with Tesla</a></div>

@@ -8,6 +8,13 @@
       "when": 1763433581117,
       "tag": "0000_same_boomerang",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1772246188386,
+      "tag": "0001_yellow_scream",
+      "breakpoints": true
     }
   ]
 }

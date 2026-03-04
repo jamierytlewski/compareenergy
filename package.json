@@ -50,6 +50,7 @@
 		"@supabase/supabase-js": "^2.84.0",
 		"@sveltejs/adapter-auto": "^6.1.1",
 		"@tailwindcss/vite": "^4.1.17",
+		"better-sqlite3": "^12.6.2",
 		"drizzle-orm": "^0.44.7"
 	},
 	"packageManager": "bun@1.2.3"
