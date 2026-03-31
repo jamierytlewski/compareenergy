@@ -15,8 +15,9 @@ export const load: PageServerLoad = async ({ cookies }) => {
 
 	if (isJwtExpiringSoon(cookies.get('access_token')!)) {
 		// Just using an empty uuid instead of requiring it like Trmnl does
-		const { access_token } = await refreshTeslaToken(cookies.get('refresh_token')!, '');
-		cookies.set('access_token', access_token, { path: '/', httpOnly: true });
+		const token = await refreshTeslaToken(cookies.get('refresh_token')!, '');
+		cookies.set('access_token', token.access_token, { path: '/', httpOnly: true });
+		cookies.set('refresh_token', token.refresh_token, { path: '/', httpOnly: true });
 	}
 
 	const item = await getProducts(cookies.get('access_token')!);

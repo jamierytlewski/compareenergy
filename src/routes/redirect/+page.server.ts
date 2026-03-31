@@ -10,16 +10,22 @@ import {
 import type { Token } from '../../models/Token';
 import { createClient } from '@supabase/supabase-js';
 import { redirect } from '@sveltejs/kit';
-import { drizzle } from 'drizzle-orm/d1';
-import { usersTable } from '../../db/schema';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-export const load: PageServerLoad = async ({ cookies, fetch, url }) => {
+export const load: PageServerLoad = async ({ cookies, fetch, url, request }) => {
 	const code = url.searchParams.get('code');
 	const uuid = url.searchParams.get('state');
 
-	const redirectUri = `${url.origin}/redirect`;
+	let redirectUri = `${url.origin}/redirect`;
+	if (request.headers.get('x-forwarded-proto') === 'https') {
+		redirectUri = redirectUri.replace('http://', 'https://');
+	}
+
+	console.log('this is the code', code);
+	console.log('this is the uuid', uuid);
+	console.log('this is the url', url.origin);
+	console.log('this is the redirectUri', redirectUri);
 
 	const res = await fetch(`${TESLA_TOKEN_URL}`, {
 		method: 'POST',

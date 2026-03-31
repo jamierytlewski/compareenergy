@@ -31,9 +31,9 @@
     });
 </script>
 <h1 class="text-3xl mb-4">Pwrwll Energy App</h1>
-{#if uuid && data.data?.access_token === null} 
+{#if uuid && !data.data?.access_token} 
     <div><a href={authUrl} class="bg-red-700 text-white font-bold py-2 px-4 rounded p-4 inline-block">Login with Tesla</a></div>
-{:else if data.data?.energy_site_id === null}
+{:else if !data.data?.energy_site_id}
     <p>No Energy Site ID Found</p>
     <p>
         <a href={resolve("/tesla/list")}>

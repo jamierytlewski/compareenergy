@@ -105,11 +105,14 @@ export const POST: RequestHandler = async ({ request, cookies, platform }) => {
                         }
 
                         const startIso = new Date(start).toISOString();
-                        const endIso = new Date(end).toISOString();
+                        
+                        const endDate = new Date(end);
+                        endDate.setUTCHours(23, 59, 59, 0);
+                        const endIso = endDate.toISOString();
                         
                         sendEvent(`Fetching range from ${new Date(start).toLocaleDateString()} to ${new Date(end).toLocaleDateString()}`);
                         
-                        const fetchResult = await fetchAndUpsertTeslaData(db, access_token, site, startIso, endIso, sendEvent);
+                        const fetchResult = await fetchAndUpsertTeslaData(db, access_token, site, startIso, endIso, sendEvent, 'month');
                         if (fetchResult.success) totalCount += fetchResult.count;
 
                     } else if (type === 'all') {

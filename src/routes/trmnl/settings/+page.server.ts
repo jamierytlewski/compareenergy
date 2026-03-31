@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { supabase } from '$lib/supabaseClient';
 import type { TrmnlRow } from '../../../models/TrmnlRow';
+import { refreshTeslaToken } from '$lib/tesla';
 
 export const load: PageServerLoad = async ({ url, cookies }) => {
 	const uuid = url.searchParams.get('uuid');
@@ -26,8 +27,18 @@ export const load: PageServerLoad = async ({ url, cookies }) => {
 		return { data };
 	}
 
-	cookies.set('access_token', data.access_token, { path: '/', httpOnly: true });
-	cookies.set('refresh_token', data.refresh_token, { path: '/', httpOnly: true });
+	try {
+		const token = await refreshTeslaToken(data.refresh_token, uuid);
+		cookies.set('access_token', token.access_token, { path: '/', httpOnly: true });
+		cookies.set('refresh_token', token.refresh_token, { path: '/', httpOnly: true });
+        data.access_token = token.access_token;
+        data.refresh_token = token.refresh_token;
+	} catch (e) {
+		console.error('Error refreshing token:', e);
+		data.access_token = '';
+		data.refresh_token = '';
+	}
+	
 	cookies.set('uuid', uuid, { path: '/', httpOnly: true });
 	return { data };
 };
