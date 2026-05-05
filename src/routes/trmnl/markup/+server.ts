@@ -211,7 +211,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
         <div class="row">
           <div class="item">
             <div class="content">
-              <span class="value value--medium">${(totals.grid_energy_exported_from_battery / 1000).toFixed(1)}kWh</span>
+              <span class="value value--medium">${(totals.grid_energy_exported_from_solar / 1000).toFixed(1)}kWh</span>
               <span class="label">Energy Exported</span>
             </div>
           </div>
@@ -312,7 +312,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
         <div class="row">
           <div class="item">
             <div class="content">
-              <span class="value value--small">${(totals.grid_energy_exported_from_battery / 1000).toFixed(1)}kwh</span>
+              <span class="value value--small">${(totals.grid_energy_exported_from_solar / 1000).toFixed(1)}kwh</span>
               <span class="label">Energy Exported</span>
             </div>
           </div>
@@ -424,7 +424,7 @@ export const POST: RequestHandler = async ({ request, platform }) => {
         <div class="row">
           <div class="item">
             <div class="content">
-              <span class="value value--small">${(totals.grid_energy_exported_from_battery / 1000).toFixed(1)}kwh</span>
+              <span class="value value--small">${(totals.grid_energy_exported_from_solar / 1000).toFixed(1)}kwh</span>
               <span class="label">Energy Exported</span>
             </div>
           </div>
