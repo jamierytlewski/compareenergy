@@ -31,14 +31,14 @@ export const load: PageServerLoad = async ({ url, cookies }) => {
 		const token = await refreshTeslaToken(data.refresh_token, uuid);
 		cookies.set('access_token', token.access_token, { path: '/', httpOnly: true });
 		cookies.set('refresh_token', token.refresh_token, { path: '/', httpOnly: true });
-        data.access_token = token.access_token;
-        data.refresh_token = token.refresh_token;
+		data.access_token = token.access_token;
+		data.refresh_token = token.refresh_token;
 	} catch (e) {
 		console.error('Error refreshing token:', e);
 		data.access_token = '';
 		data.refresh_token = '';
 	}
-	
+
 	cookies.set('uuid', uuid, { path: '/', httpOnly: true });
 	return { data };
 };

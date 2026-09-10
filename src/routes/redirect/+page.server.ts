@@ -1,17 +1,8 @@
 import type { PageServerLoad } from './$types';
-import {
-	CLIENT_ID,
-	CLIENT_SECRET,
-	AUDIENCE,
-	TESLA_TOKEN_URL,
-	SUPABASE_URL,
-	SUPABASE_ANON_KEY
-} from '$env/static/private';
+import { CLIENT_ID, CLIENT_SECRET, AUDIENCE, TESLA_TOKEN_URL } from '$env/static/private';
 import type { Token } from '../../models/Token';
-import { createClient } from '@supabase/supabase-js';
+import { supabase } from '$lib/supabaseClient';
 import { redirect } from '@sveltejs/kit';
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 export const load: PageServerLoad = async ({ cookies, fetch, url, request }) => {
 	const code = url.searchParams.get('code');

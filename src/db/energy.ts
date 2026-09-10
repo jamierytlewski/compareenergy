@@ -1,16 +1,17 @@
 import { energyTable } from './schema';
 import { sql } from 'drizzle-orm';
+import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import type { TimeSeries } from '../models/EnergyHistory';
 
 export async function upsertEnergyData(
-	db: any,
+	db: DrizzleD1Database,
 	siteId: string,
 	timeSeries: TimeSeries[],
 	onProgress?: (msg: string) => void
 ) {
 	if (!timeSeries || timeSeries.length === 0) return { success: true, count: 0 };
 
-	const dbInserts = timeSeries.map((curr: any) => ({
+	const dbInserts = timeSeries.map((curr: TimeSeries) => ({
 		site_id: siteId,
 		timestamp: curr.timestamp,
 		solar_energy_exported: curr.solar_energy_exported ?? 0,
@@ -37,37 +38,41 @@ export async function upsertEnergyData(
 	for (let i = 0; i < dbInserts.length; i += chunkSize) {
 		const chunk = dbInserts.slice(i, i + chunkSize);
 		statements.push(
-			db.insert(energyTable).values(chunk).onConflictDoUpdate({
-				target: sql`site_id, timestamp`,
-				set: {
-					solar_energy_exported: sql`excluded.solar_energy_exported`,
-					generator_energy_exported: sql`excluded.generator_energy_exported`,
-					grid_energy_imported: sql`excluded.grid_energy_imported`,
-					grid_services_energy_imported: sql`excluded.grid_services_energy_imported`,
-					grid_services_energy_exported: sql`excluded.grid_services_energy_exported`,
-					grid_energy_exported_from_solar: sql`excluded.grid_energy_exported_from_solar`,
-					grid_energy_exported_from_generator: sql`excluded.grid_energy_exported_from_generator`,
-					grid_energy_exported_from_battery: sql`excluded.grid_energy_exported_from_battery`,
-					battery_energy_exported: sql`excluded.battery_energy_exported`,
-					battery_energy_imported_from_grid: sql`excluded.battery_energy_imported_from_grid`,
-					battery_energy_imported_from_solar: sql`excluded.battery_energy_imported_from_solar`,
-					battery_energy_imported_from_generator: sql`excluded.battery_energy_imported_from_generator`,
-					consumer_energy_imported_from_grid: sql`excluded.consumer_energy_imported_from_grid`,
-					consumer_energy_imported_from_solar: sql`excluded.consumer_energy_imported_from_solar`,
-					consumer_energy_imported_from_battery: sql`excluded.consumer_energy_imported_from_battery`,
-					consumer_energy_imported_from_generator: sql`excluded.consumer_energy_imported_from_generator`
-				}
-			})
+			db
+				.insert(energyTable)
+				.values(chunk)
+				.onConflictDoUpdate({
+					target: sql`site_id, timestamp`,
+					set: {
+						solar_energy_exported: sql`excluded.solar_energy_exported`,
+						generator_energy_exported: sql`excluded.generator_energy_exported`,
+						grid_energy_imported: sql`excluded.grid_energy_imported`,
+						grid_services_energy_imported: sql`excluded.grid_services_energy_imported`,
+						grid_services_energy_exported: sql`excluded.grid_services_energy_exported`,
+						grid_energy_exported_from_solar: sql`excluded.grid_energy_exported_from_solar`,
+						grid_energy_exported_from_generator: sql`excluded.grid_energy_exported_from_generator`,
+						grid_energy_exported_from_battery: sql`excluded.grid_energy_exported_from_battery`,
+						battery_energy_exported: sql`excluded.battery_energy_exported`,
+						battery_energy_imported_from_grid: sql`excluded.battery_energy_imported_from_grid`,
+						battery_energy_imported_from_solar: sql`excluded.battery_energy_imported_from_solar`,
+						battery_energy_imported_from_generator: sql`excluded.battery_energy_imported_from_generator`,
+						consumer_energy_imported_from_grid: sql`excluded.consumer_energy_imported_from_grid`,
+						consumer_energy_imported_from_solar: sql`excluded.consumer_energy_imported_from_solar`,
+						consumer_energy_imported_from_battery: sql`excluded.consumer_energy_imported_from_battery`,
+						consumer_energy_imported_from_generator: sql`excluded.consumer_energy_imported_from_generator`
+					}
+				})
 		);
 	}
 
 	const maxBatchStatements = 50;
 	for (let i = 0; i < statements.length; i += maxBatchStatements) {
 		const batchChunk = statements.slice(i, i + maxBatchStatements);
+		if (batchChunk.length === 0) continue;
 		try {
-			await db.batch(batchChunk as any);
-		} catch (e: any) {
-			const errorMsg = `Error batch upserting energy data chunk: ${e.message}`;
+			await db.batch(batchChunk as unknown as Parameters<typeof db.batch>[0]);
+		} catch (e: unknown) {
+			const errorMsg = `Error batch upserting energy data chunk: ${e instanceof Error ? e.message : String(e)}`;
 			if (onProgress) {
 				onProgress(errorMsg);
 			} else {

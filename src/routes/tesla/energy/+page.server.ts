@@ -14,18 +14,24 @@ export const load: PageServerLoad = async ({ cookies, platform }) => {
 	const db = drizzle(platform.env.compare_energy);
 
 	// Fetch the user's selected energy sites
-	const userSites = await db.select().from(userEnergySitesTable).where(eq(userEnergySitesTable.user_email, email));
-	
+	const userSites = await db
+		.select()
+		.from(userEnergySitesTable)
+		.where(eq(userEnergySitesTable.user_email, email));
+
 	// Get the last sync date for each site for UI display
-	const siteSyncInfo = await Promise.all(userSites.map(async (site) => {
-		const result = await db.select({ max_timestamp: sql`MAX(${energyTable.timestamp})`})
-			.from(energyTable)
-			.where(eq(energyTable.site_id, site.site_id));
-		return {
-			...site,
-			last_sync: result[0]?.max_timestamp || null
-		};
-	}));
+	const siteSyncInfo = await Promise.all(
+		userSites.map(async (site) => {
+			const result = await db
+				.select({ max_timestamp: sql`MAX(${energyTable.timestamp})` })
+				.from(energyTable)
+				.where(eq(energyTable.site_id, site.site_id));
+			return {
+				...site,
+				last_sync: result[0]?.max_timestamp || null
+			};
+		})
+	);
 
 	return { userSites: siteSyncInfo };
 };

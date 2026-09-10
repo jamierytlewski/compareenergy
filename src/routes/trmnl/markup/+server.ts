@@ -46,11 +46,11 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		.eq('uuid', uuid)
 		.order('created_at', { ascending: false })
 		.single<TrmnlRow>();
-	if (dbError || !data) return json({ error: 'No token found for user' });
-
-	if (dbError) {
-		console.error('DB error:', dbError);
-		throw kitError(500, dbError);
+	if (dbError || !data) {
+		if (dbError) {
+			console.error('DB error:', dbError);
+		}
+		return json({ error: 'No token found for user' });
 	}
 
 	// Parse JWT for expiry
@@ -78,7 +78,12 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 
 	if (platform?.env?.compare_energy && item?.response?.time_series) {
 		const db = drizzle(platform.env.compare_energy);
-		await upsertEnergyData(db, data.energy_site_id, item.response.time_series);
+		const upsertPromise = upsertEnergyData(db, data.energy_site_id, item.response.time_series);
+		if (platform?.ctx) {
+			platform.ctx.waitUntil(upsertPromise);
+		} else {
+			await upsertPromise;
+		}
 	}
 
 	const resStatus = await fetch(

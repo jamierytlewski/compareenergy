@@ -1,5 +1,6 @@
 import type { RequestHandler } from './$types';
-import { supabase } from '$lib/supabaseClient'; // Added import for Supabase client
+import { supabase } from '$lib/supabaseClient';
+import { TRMNL_CLIENT_ID, TRMNL_CLIENT_SECRET } from '$env/static/private';
 
 export const GET: RequestHandler = async ({ url }) => {
 	console.log('url', url);
@@ -8,8 +9,8 @@ export const GET: RequestHandler = async ({ url }) => {
 
 	const body = {
 		code: url.searchParams.get('code'),
-		client_id: 'orpeoxzi8b10pnaa0h-oga',
-		client_secrent: '2srjg5bsffc5dtriaijjpw',
+		client_id: TRMNL_CLIENT_ID,
+		client_secret: TRMNL_CLIENT_SECRET,
 		grant_type: 'authorization_code'
 	};
 
@@ -21,7 +22,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		},
 		body: JSON.stringify(body)
 	});
-	const data = await response.json();
+	const data = (await response.json()) as { access_token?: string };
 	console.log('Token data from usetrmnl.com:', data); // Log the full response for debugging
 
 	const trmnlAccessToken = data.access_token; // Token from usetrmnl.com

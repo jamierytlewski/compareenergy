@@ -13,8 +13,11 @@ export const POST: RequestHandler = async ({ request }) => {
 		throw kitError(401, 'Invalid Authorization header format');
 	}
 
-	const user = await request.json();
-	const uuid = user.user.uuid;
+	const user = (await request.json()) as { user?: { uuid?: string }; uuid?: string };
+	const uuid = user?.user?.uuid || user?.uuid;
+	if (!uuid) {
+		throw kitError(400, 'Missing user UUID in payload');
+	}
 
 	console.log('Received TRMNL webhook for user UUID:', uuid);
 

@@ -1,3 +1,4 @@
+/// <reference types="@sveltejs/adapter-cloudflare" />
 import type { Env } from './worker-configuration';
 
 // See https://svelte.dev/docs/kit/types#app.d.ts

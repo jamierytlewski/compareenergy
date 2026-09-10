@@ -31,12 +31,10 @@ export async function refreshTeslaToken(refresh_token: string, uuid: string) {
 	}
 	const item = (await res.json()) as Token; // Parse JSON once
 
-	let query = supabase
-		.from('Trmnl')
-		.update({
-			access_token: item.access_token,
-			refresh_token: item.refresh_token // Assuming refresh_token can also be updated/rotated
-		});
+	let query = supabase.from('Trmnl').update({
+		access_token: item.access_token,
+		refresh_token: item.refresh_token // Assuming refresh_token can also be updated/rotated
+	});
 
 	if (uuid) {
 		query = query.eq('uuid', uuid);

@@ -28,8 +28,7 @@ const config = {
 				'https://energy.rytlew.ski',
 				'https://local.rytlew.ski',
 				'https://trmnl-dsv.pages.dev'
-			],
-			checkOrigin: false
+			]
 		}
 	}
 };

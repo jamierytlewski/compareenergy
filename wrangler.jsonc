@@ -1,8 +1,10 @@
 {
+	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "trmnl",
 	"pages_build_output_dir": ".svelte-kit/cloudflare",
-	"compatibility_date": "2026-03-20",
+	"compatibility_date": "2026-09-09",
 	"compatibility_flags": ["nodejs_compat"],
+
 	"d1_databases": [
 		{
 			"binding": "compare_energy",

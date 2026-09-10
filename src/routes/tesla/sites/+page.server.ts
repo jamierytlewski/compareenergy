@@ -39,15 +39,20 @@ export const actions: Actions = {
 		if (!energy_site_ids || energy_site_ids.length === 0) {
 			return { success: false, error: 'No energy sites selected' };
 		}
+		if (!platform?.env?.compare_energy) {
+			return { success: false, error: 'Database binding "compare_energy" is unavailable' };
+		}
 
-		const db = drizzle(platform!.env.compare_energy);
+		const db = drizzle(platform.env.compare_energy);
 
 		try {
 			// Clear existing sites for this user
-			await db.delete(userEnergySitesTable).where(eq(userEnergySitesTable.user_email, String(email)));
+			await db
+				.delete(userEnergySitesTable)
+				.where(eq(userEnergySitesTable.user_email, String(email)));
 
 			// Insert newly selected sites
-			const valuesToInsert = energy_site_ids.map(id => {
+			const valuesToInsert = energy_site_ids.map((id) => {
 				const name = formData.get(`site_name_${id}`)?.toString();
 				return {
 					user_email: String(email),
@@ -57,7 +62,6 @@ export const actions: Actions = {
 			});
 
 			await db.insert(userEnergySitesTable).values(valuesToInsert);
-
 		} catch (error) {
 			console.error('Error updating Drizzle user sites:', error);
 			return { success: false, error: 'Failed to update selected energy sites' };
