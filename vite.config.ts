@@ -70,8 +70,10 @@ export default defineConfig({
 				runes: true
 			},
 			...(process.env.VITEST ? {} : { adapter: adapter() }),
+			// Route-aware CSRF protection is enforced at runtime in src/hooks.server.ts so
+			// token-authenticated webhooks (/trmnl/markup, /api/cron/sync, etc.) are not blocked before hooks run.
 			csrf: {
-				trustedOrigins
+				trustedOrigins: ['*']
 			}
 		}),
 		tailwindcss()

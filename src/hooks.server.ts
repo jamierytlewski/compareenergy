@@ -1,13 +1,15 @@
 import { building } from '$app/env';
 import type { Handle } from '@sveltejs/kit/hooks';
-import { waitUntil } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { eq } from 'drizzle-orm';
 import { apiTokensTable, user as userTable } from './db/schema';
 import { createAuth, isEmailAllowed } from './lib/server/auth';
 import { sha256Hex } from './lib/server/crypto';
+import { isCsrfForbidden } from './lib/server/csrf';
 import { getDb } from './lib/server/db';
 import { logWarn } from './lib/server/log';
+import { parseOriginList } from './lib/server/origin';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.user = null;
@@ -15,6 +17,18 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	if (building) {
 		return resolve(event);
+	}
+
+	const trustedOrigins = parseOriginList([env.TRUSTED_ORIGINS, env.BETTER_AUTH_URL, env.ORIGIN]);
+	if (isCsrfForbidden(event.request, event.url, trustedOrigins)) {
+		const message = `Cross-site ${event.request.method} form submissions are forbidden`;
+		if (event.request.headers.get('accept') === 'application/json') {
+			return Response.json({ message }, { status: 403 });
+		}
+		return new Response(message, {
+			status: 403,
+			headers: { 'content-type': 'text/plain; charset=utf-8' }
+		});
 	}
 
 	if (event.url.pathname.startsWith('/api/cron/')) {

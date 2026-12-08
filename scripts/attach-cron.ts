@@ -18,17 +18,20 @@ const entrySource = `import kitWorker from './index.js';
 export default {
 	fetch: kitWorker.fetch,
 	async scheduled(controller, env, ctx) {
-		const req = new Request(
-			new URL('/api/cron/sync', env.BETTER_AUTH_URL || env.ORIGIN || 'http://localhost:5173'),
-			{
-				method: 'POST',
-				headers: {
-					'x-cron-secret': env.CRON_SECRET ?? '',
-					'x-cron-scheduled-time': String(controller?.scheduledTime ?? Date.now()),
-					'x-cron-expression': String(controller?.cron ?? '')
-				}
-			}
+		const cronUrl = new URL(
+			'/api/cron/sync',
+			env.BETTER_AUTH_URL || env.ORIGIN || 'http://localhost:5173'
 		);
+		const req = new Request(cronUrl, {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				origin: cronUrl.origin,
+				'x-cron-secret': env.CRON_SECRET ?? '',
+				'x-cron-scheduled-time': String(controller?.scheduledTime ?? Date.now()),
+				'x-cron-expression': String(controller?.cron ?? '')
+			}
+		});
 		ctx.waitUntil(
 			(async () => {
 				const res = await kitWorker.fetch(req, env, ctx);
