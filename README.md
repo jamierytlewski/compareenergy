@@ -1,16 +1,19 @@
-# CompareEnergy
-
 <div align="center">
+
+# CompareEnergy
 
 **Unified Self-Hosted Home Energy Hub & Solar Payback Platform on Cloudflare Free Tier**
 
-[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com)
-[![SvelteKit 3](https://img.shields.io/badge/SvelteKit-3-FF3E00?logo=svelte&logoColor=white)](https://svelte.dev/docs/kit)
-[![Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white)](https://svelte.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Tailwind CSS v4](https://img.shields.io/badge/Tailwind-CSS_v4-38BDF8?logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
-[![Bun](https://img.shields.io/badge/Bun-Runtime-000000?logo=bun&logoColor=white)](https://bun.sh)
-[![Vite+](https://img.shields.io/badge/Vite+-Toolchain-646CFF?logo=vite&logoColor=white)](https://viteplus.dev)
+[![CI & Deploy](https://github.com/jamierytlewski/compareenergy/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/jamierytlewski/compareenergy/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat)](LICENSE)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat&logo=cloudflare&logoColor=white)](https://workers.cloudflare.com)
+
+[![SvelteKit 3](https://img.shields.io/badge/SvelteKit-3-FF3E00?style=flat&logo=svelte&logoColor=white)](https://svelte.dev/docs/kit)
+[![Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat&logo=svelte&logoColor=white)](https://svelte.dev)
+[![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6?style=flat&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-38BDF8?style=flat&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
+[![Bun](https://img.shields.io/badge/Bun-Runtime-18181B?style=flat&logo=bun&logoColor=white)](https://bun.sh)
+[![Vite+](https://img.shields.io/badge/Vite%2B-Toolchain-646CFF?style=flat&logo=vite&logoColor=white)](https://viteplus.dev)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jamierytlewski/compareenergy)
 
@@ -51,6 +54,7 @@
 ## 🛠️ Tech Stack
 
 - **Framework**: SvelteKit 3 + Svelte 5 (Runes)
+- **Language**: TypeScript 7 (`tsgo`)
 - **Deployment**: Cloudflare Workers (Static Assets, D1 SQLite, R2 Storage, Workers AI, Cron Triggers)
 - **ORM & Migrations**: Drizzle ORM
 - **Authentication**: Better Auth (Google & GitHub OAuth, session management)
@@ -76,7 +80,7 @@ Clicking **Deploy to Cloudflare** clones this repository to your GitHub or GitLa
 
 ---
 
-### Manual Setup
+## 🔧 Manual Setup
 
 Follow these step-by-step instructions to deploy your own instance of CompareEnergy manually.
 
@@ -155,15 +159,16 @@ bun run dev
 Run code checks, linter, type-checker, and tests:
 
 ```bash
-vp check
-vp test
+vp check          # Format, Oxlint & type-aware lint
+bun run check     # SvelteKit sync & TypeScript 7 (tsgo) check
+vp test --run     # Unit tests (Vitest)
 ```
 
 ### Step 6: Build & Deploy to Cloudflare Workers
 
 #### Option A: Automatic Deploy on GitHub Push (Recommended)
 
-This repository includes [.github/workflows/deploy.yml](.github/workflows/deploy.yml), which runs `vp check`, `svelte-check`, unit tests, remote D1 migrations, and `wrangler deploy` automatically whenever you push to `main`:
+This repository includes [.github/workflows/deploy.yml](.github/workflows/deploy.yml), which runs `vp check`, `bun run check` (`svelte-check --tsgo`), unit tests, and a dry-run Worker bundle on pull requests, and applies remote D1 migrations plus `wrangler deploy` automatically whenever you push to `main`:
 
 1. In the Cloudflare Dashboard (**My Profile -> API Tokens -> Create Token**), start from the **Edit Cloudflare Workers** template and ensure it includes:
    - **Account -> Workers Scripts -> Edit**
@@ -191,4 +196,4 @@ bun run migrate:supabase -- --dry-run
 
 ## 📄 License
 
-Distributed under the MIT License. See `LICENSE` for more information.
+Distributed under the MIT License. See [LICENSE](LICENSE) for more information.

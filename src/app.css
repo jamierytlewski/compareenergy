@@ -40,6 +40,15 @@
 	--color-route-hvac: #be123c;
 	--color-route-hvac-tint: rgba(190, 18, 60, 0.09);
 
+	--color-brand-tesla: #c8102e;
+	--color-brand-tesla-tint: rgba(200, 16, 46, 0.09);
+	--color-brand-enphase: #c2410c;
+	--color-brand-enphase-tint: rgba(194, 65, 12, 0.09);
+	--color-brand-utilityapi: #0369a1;
+	--color-brand-utilityapi-tint: rgba(3, 105, 161, 0.09);
+	--color-brand-ecobee: #15803d;
+	--color-brand-ecobee-tint: rgba(21, 128, 61, 0.09);
+
 	--color-status-ok: #065f46;
 	--color-status-ok-tint: rgba(6, 95, 70, 0.1);
 	--color-status-warn: #9a3412;
@@ -96,6 +105,15 @@
 		--color-route-hvac: #fb7185;
 		--color-route-hvac-tint: rgba(251, 113, 133, 0.13);
 
+		--color-brand-tesla: #ff424c;
+		--color-brand-tesla-tint: rgba(232, 33, 39, 0.16);
+		--color-brand-enphase: #ff7a26;
+		--color-brand-enphase-tint: rgba(243, 115, 33, 0.15);
+		--color-brand-utilityapi: #38bdf8;
+		--color-brand-utilityapi-tint: rgba(56, 189, 248, 0.14);
+		--color-brand-ecobee: #4ade80;
+		--color-brand-ecobee-tint: rgba(74, 222, 128, 0.14);
+
 		--color-status-ok: #34d399;
 		--color-status-ok-tint: rgba(16, 185, 129, 0.14);
 		--color-status-warn: #fbbf24;
@@ -136,6 +154,15 @@
 		--color-route-battery-tint: light-dark(rgba(6, 95, 70, 0.09), rgba(16, 185, 129, 0.13));
 		--color-route-hvac: light-dark(#be123c, #fb7185);
 		--color-route-hvac-tint: light-dark(rgba(190, 18, 60, 0.09), rgba(251, 113, 133, 0.13));
+
+		--color-brand-tesla: light-dark(#c8102e, #ff424c);
+		--color-brand-tesla-tint: light-dark(rgba(200, 16, 46, 0.09), rgba(232, 33, 39, 0.16));
+		--color-brand-enphase: light-dark(#c2410c, #ff7a26);
+		--color-brand-enphase-tint: light-dark(rgba(194, 65, 12, 0.09), rgba(243, 115, 33, 0.15));
+		--color-brand-utilityapi: light-dark(#0369a1, #38bdf8);
+		--color-brand-utilityapi-tint: light-dark(rgba(3, 105, 161, 0.09), rgba(56, 189, 248, 0.14));
+		--color-brand-ecobee: light-dark(#15803d, #4ade80);
+		--color-brand-ecobee-tint: light-dark(rgba(21, 128, 61, 0.09), rgba(74, 222, 128, 0.14));
 
 		--color-status-ok: light-dark(#065f46, #34d399);
 		--color-status-ok-tint: light-dark(rgba(6, 95, 70, 0.1), rgba(16, 185, 129, 0.14));
@@ -916,6 +943,34 @@
 		color: var(--color-route-hvac);
 		background-color: var(--color-route-hvac-tint);
 		border-color: var(--color-route-hvac);
+	}
+
+	.gw-badge-tesla {
+		color: var(--color-brand-tesla);
+		background-color: var(--color-brand-tesla-tint);
+		border-color: var(--color-brand-tesla);
+		box-shadow: 0 0 10px var(--color-brand-tesla-tint);
+	}
+
+	.gw-badge-enphase {
+		color: var(--color-brand-enphase);
+		background-color: var(--color-brand-enphase-tint);
+		border-color: var(--color-brand-enphase);
+		box-shadow: 0 0 10px var(--color-brand-enphase-tint);
+	}
+
+	.gw-badge-utilityapi {
+		color: var(--color-brand-utilityapi);
+		background-color: var(--color-brand-utilityapi-tint);
+		border-color: var(--color-brand-utilityapi);
+		box-shadow: 0 0 10px var(--color-brand-utilityapi-tint);
+	}
+
+	.gw-badge-ecobee {
+		color: var(--color-brand-ecobee);
+		background-color: var(--color-brand-ecobee-tint);
+		border-color: var(--color-brand-ecobee);
+		box-shadow: 0 0 10px var(--color-brand-ecobee-tint);
 	}
 
 	.gw-badge-ok {

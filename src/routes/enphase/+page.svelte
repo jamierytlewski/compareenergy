@@ -418,10 +418,10 @@
 				<h2 class="gw-h2">Connection Status</h2>
 				<p class="text-xs text-[var(--color-ink-muted)]">Enphase Enlighten API v4 OAuth link</p>
 			</div>
-			<span class="gw-badge {data.isConnected ? 'gw-badge-solar' : 'gw-badge-warn'}">
+			<span class="gw-badge {data.isConnected ? 'gw-badge-enphase' : 'gw-badge-warn'}">
 				<span
 					class="gw-route-dot {data.isConnected
-						? 'bg-[var(--color-route-solar)]'
+						? 'bg-[var(--color-brand-enphase)]'
 						: 'bg-[var(--color-status-warn)]'}"
 				></span>
 				{data.isConnected ? 'Connected' : 'Not Connected'}

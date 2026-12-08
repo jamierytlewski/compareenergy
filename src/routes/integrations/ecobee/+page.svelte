@@ -200,13 +200,13 @@
 					<span>Cloud Status</span>
 					<span
 						class="gw-route-dot {data.connected
-							? 'bg-[var(--color-route-hvac)]'
+							? 'bg-[var(--color-brand-ecobee)]'
 							: 'bg-[var(--color-ink-faint)]'}"
 						aria-hidden="true"
 					></span>
 				</div>
 				<div>
-					<span class="gw-badge {data.connected ? 'gw-badge-hvac' : 'gw-badge-neutral'}">
+					<span class="gw-badge {data.connected ? 'gw-badge-ecobee' : 'gw-badge-neutral'}">
 						{data.connected ? 'Connected' : 'CSV / Disconnected'}
 					</span>
 				</div>
@@ -221,7 +221,7 @@
 
 			<div class="gw-kpi-cell">
 				<div class="gw-kpi-label">Estimated HVAC Load</div>
-				<div class="gw-kpi-value text-[var(--color-route-hvac)]">
+				<div class="gw-kpi-value text-[var(--color-brand-ecobee)]">
 					{data.stats.totalEstimatedKwh.toLocaleString()} <span class="gw-kpi-unit">kWh</span>
 				</div>
 				<p class="gw-kpi-meta">Across stored history</p>
@@ -245,7 +245,7 @@
 			<div class="gw-panel">
 				<div class="gw-panel-header">
 					<h2 class="gw-h2">1. Ecobee PIN Pairing &amp; CSV Import</h2>
-					<span class="gw-badge gw-badge-hvac">Ingestion</span>
+					<span class="gw-badge gw-badge-ecobee">Ingestion</span>
 				</div>
 				<div class="gw-panel-body space-y-5">
 					<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">

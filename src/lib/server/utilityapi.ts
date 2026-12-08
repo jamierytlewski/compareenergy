@@ -114,6 +114,53 @@ export async function fetchUtilityApiMeters(
 }
 
 /**
+ * Normalizes a UtilityAPI timestamp to canonical UTC ISO-8601 (`YYYY-MM-DDTHH:mm:ss.sssZ`).
+ */
+export function normalizeUtilityApiTimestamp(raw: string): string {
+	const trimmed = raw.trim();
+	const parsed = new Date(trimmed);
+	if (!Number.isNaN(parsed.getTime())) {
+		return parsed.toISOString();
+	}
+	return trimmed;
+}
+
+/**
+ * Normalizes UtilityAPI reading datapoints so `rev` is a non-negative export magnitude
+ * and `net` equals `fwd - rev` when both are present.
+ */
+export function normalizeUtilityApiReadingValues(reading: Reading): {
+	fwd: number | null;
+	rev: number | null;
+	net: number | null;
+} {
+	const findValue = (type: 'fwd' | 'rev' | 'net'): number | null => {
+		const dp = reading.datapoints?.find((item) => item.type === type);
+		return dp && typeof dp.value === 'number' && Number.isFinite(dp.value) ? dp.value : null;
+	};
+
+	const rawFwd = findValue('fwd');
+	const rawRev = findValue('rev');
+	const rawNet = findValue('net');
+
+	const fwd = rawFwd;
+	const rev = rawRev !== null ? Math.abs(rawRev) : null;
+
+	let net: number | null;
+	if (fwd !== null && rev !== null) {
+		net = Number((fwd - rev).toFixed(6));
+	} else if (fwd !== null && rev === null) {
+		net = rawNet ?? fwd;
+	} else if (fwd === null && rev !== null) {
+		net = rawNet ?? -rev;
+	} else {
+		net = rawNet;
+	}
+
+	return { fwd, rev, net };
+}
+
+/**
  * Batch-upserts UtilityAPI readings into D1 `utilityapi_intervals`, packing 12 rows per INSERT statement.
  */
 export async function upsertUtilityApiIntervals(
@@ -130,29 +177,46 @@ export async function upsertUtilityApiIntervals(
 	let earliestStart: string | null = null;
 	let latestEnd: string | null = null;
 
-	const rows = readings.map((reading) => {
-		if (!earliestStart || reading.start < earliestStart) {
-			earliestStart = reading.start;
+	const dedupedByStart = new Map<
+		string,
+		{
+			meter_uid: string;
+			site_id: string | null;
+			start: string;
+			end: string;
+			fwd_kwh: number | null;
+			rev_kwh: number | null;
+			net_kwh: number | null;
+			created_at: string;
 		}
-		if (!latestEnd || reading.end > latestEnd) {
-			latestEnd = reading.end;
+	>();
+
+	for (const reading of readings) {
+		const start = normalizeUtilityApiTimestamp(reading.start);
+		const end = normalizeUtilityApiTimestamp(reading.end);
+
+		if (!earliestStart || start < earliestStart) {
+			earliestStart = start;
+		}
+		if (!latestEnd || end > latestEnd) {
+			latestEnd = end;
 		}
 
-		const fwd = reading.datapoints?.find((dp) => dp.type === 'fwd')?.value ?? null;
-		const rev = reading.datapoints?.find((dp) => dp.type === 'rev')?.value ?? null;
-		const net = reading.datapoints?.find((dp) => dp.type === 'net')?.value ?? null;
+		const { fwd, rev, net } = normalizeUtilityApiReadingValues(reading);
 
-		return {
+		dedupedByStart.set(start, {
 			meter_uid: meterUid,
 			site_id: siteId ?? null,
-			start: reading.start,
-			end: reading.end,
+			start,
+			end,
 			fwd_kwh: fwd,
 			rev_kwh: rev,
 			net_kwh: net,
 			created_at: nowIso
-		};
-	});
+		});
+	}
+
+	const rows = Array.from(dedupedByStart.values());
 
 	// 8 columns * 12 rows = 96 bound params per statement (under D1's 100-variable limit)
 	const rowsPerInsert = 12;

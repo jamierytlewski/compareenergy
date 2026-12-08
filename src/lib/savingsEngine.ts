@@ -744,9 +744,11 @@ export async function reconcileBillPeriodMeters(
 	let revKwh = 0;
 	let netKwh = 0;
 	for (const row of utilityRows) {
-		fwdKwh += row.fwd_kwh ?? 0;
-		revKwh += row.rev_kwh ?? 0;
-		netKwh += row.net_kwh ?? (row.fwd_kwh ?? 0) - (row.rev_kwh ?? 0);
+		const fwd = row.fwd_kwh ?? 0;
+		const rev = Math.abs(row.rev_kwh ?? 0);
+		fwdKwh += fwd;
+		revKwh += rev;
+		netKwh += row.fwd_kwh != null && row.rev_kwh != null ? fwd - rev : (row.net_kwh ?? fwd - rev);
 	}
 
 	const teslaRows = rawTeslaRows.filter((row) => {

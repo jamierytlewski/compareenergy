@@ -125,9 +125,13 @@ export const load: PageServerLoad = async ({ locals }) => {
 			const date = toSiteLocalDate(row.start, site.timezone);
 			if (!date) continue;
 			const agg = byDay.get(date) ?? { fwdKwh: 0, revKwh: 0, netKwh: 0, intervals: 0 };
-			agg.fwdKwh += row.fwd_kwh ?? 0;
-			agg.revKwh += row.rev_kwh ?? 0;
-			agg.netKwh += row.net_kwh ?? (row.fwd_kwh ?? 0) - (row.rev_kwh ?? 0);
+			const fwd = row.fwd_kwh ?? 0;
+			const rev = Math.abs(row.rev_kwh ?? 0);
+			const net =
+				row.fwd_kwh != null && row.rev_kwh != null ? fwd - rev : (row.net_kwh ?? fwd - rev);
+			agg.fwdKwh += fwd;
+			agg.revKwh += rev;
+			agg.netKwh += net;
 			agg.intervals += 1;
 			byDay.set(date, agg);
 		}

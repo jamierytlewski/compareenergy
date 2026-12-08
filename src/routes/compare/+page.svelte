@@ -217,22 +217,24 @@
 			</div>
 
 			<div class="flex flex-wrap items-center gap-2">
-				<span
-					class="gw-badge {comp.summary.sources.tesla ? 'gw-badge-battery' : 'gw-badge-neutral'}"
-				>
+				<span class="gw-badge {comp.summary.sources.tesla ? 'gw-badge-tesla' : 'gw-badge-neutral'}">
 					Tesla CT: {comp.summary.sources.tesla ? 'Active' : 'No Data'}
 				</span>
 				<span
-					class="gw-badge {comp.summary.sources.enphase ? 'gw-badge-solar' : 'gw-badge-neutral'}"
+					class="gw-badge {comp.summary.sources.enphase ? 'gw-badge-enphase' : 'gw-badge-neutral'}"
 				>
 					Enphase: {comp.summary.sources.enphase ? 'Active' : 'No Data'}
 				</span>
 				<span
-					class="gw-badge {comp.summary.sources.utilityapi ? 'gw-badge-grid' : 'gw-badge-neutral'}"
+					class="gw-badge {comp.summary.sources.utilityapi
+						? 'gw-badge-utilityapi'
+						: 'gw-badge-neutral'}"
 				>
 					UtilityAPI: {comp.summary.sources.utilityapi ? 'Active' : 'No Data'}
 				</span>
-				<span class="gw-badge {comp.summary.sources.ecobee ? 'gw-badge-hvac' : 'gw-badge-neutral'}">
+				<span
+					class="gw-badge {comp.summary.sources.ecobee ? 'gw-badge-ecobee' : 'gw-badge-neutral'}"
+				>
 					Ecobee: {comp.summary.sources.ecobee ? 'Active' : 'No Data'}
 				</span>
 			</div>
@@ -256,12 +258,11 @@
 					<span class="gw-kpi-unit">kWh</span>
 				</div>
 				<p class="gw-kpi-meta">
-					Enphase <strong class="text-[var(--color-route-solar)]"
+					Enphase <strong class="text-[var(--color-brand-enphase)]"
 						>{comp.summary.solar.totalEnphaseKwh}</strong
 					>
 					· Tesla CT
-					<strong class="text-[var(--color-route-battery)]"
-						>{comp.summary.solar.totalTeslaKwh}</strong
+					<strong class="text-[var(--color-brand-tesla)]">{comp.summary.solar.totalTeslaKwh}</strong
 					>
 					({comp.summary.solar.sharedDays} shared days)
 				</p>
@@ -270,7 +271,7 @@
 			<div class="gw-kpi-cell">
 				<div class="gw-kpi-label">
 					<span>Lens 2 · Grid (UtilityAPI vs Tesla)</span>
-					<span class="gw-badge gw-badge-grid">
+					<span class="gw-badge gw-badge-utilityapi">
 						Import {comp.summary.grid.importPctDiff > 0 ? '+' : ''}{comp.summary.grid
 							.importPctDiff}%
 					</span>
@@ -290,7 +291,7 @@
 			<div class="gw-kpi-cell">
 				<div class="gw-kpi-label">
 					<span>Lens 3 · Home Load &amp; HVAC</span>
-					<span class="gw-badge gw-badge-hvac">
+					<span class="gw-badge gw-badge-ecobee">
 						{comp.summary.hvac.avgOutdoorTempF !== null
 							? `Avg ${comp.summary.hvac.avgOutdoorTempF}°F`
 							: 'No Temp'}
@@ -300,7 +301,7 @@
 					{comp.summary.hvac.hvacSharePct}% <span class="gw-kpi-unit">HVAC</span>
 				</div>
 				<p class="gw-kpi-meta">
-					HVAC <strong class="text-[var(--color-route-hvac)]"
+					HVAC <strong class="text-[var(--color-brand-ecobee)]"
 						>{comp.summary.hvac.totalEcobeeHvacKwh} kWh</strong
 					>
 					· Baseload <strong>{comp.summary.hvac.totalNonHvacBaseloadKwh} kWh</strong> · Total
@@ -398,7 +399,7 @@
 										width={barW}
 										height={Math.max(0, h1)}
 										rx="1.5"
-										fill="var(--color-route-solar)"
+										fill="var(--color-brand-enphase)"
 									>
 										<title>{day.date} · Enphase: {day.enphaseSolarKwh} kWh</title>
 									</rect>
@@ -408,7 +409,7 @@
 										width={barW}
 										height={Math.max(0, h2)}
 										rx="1.5"
-										fill="var(--color-route-battery)"
+										fill="var(--color-brand-tesla)"
 									>
 										<title>{day.date} · Tesla Solar: {day.teslaSolarKwh} kWh</title>
 									</rect>
@@ -466,7 +467,7 @@
 										y={194 - hHvac}
 										width={barW}
 										height={Math.max(0, hHvac)}
-										fill="var(--color-route-hvac)"
+										fill="var(--color-brand-ecobee)"
 									>
 										<title>{day.date} · Ecobee HVAC: {day.ecobeeHvacKwh} kWh</title>
 									</rect>
@@ -508,12 +509,12 @@
 					<div class="mt-3 flex flex-wrap gap-4 text-xs text-[var(--color-ink-muted)]">
 						{#if activeLens === 'solar'}
 							<span class="flex items-center gap-1.5">
-								<span class="gw-route-dot bg-[var(--color-route-solar)]" aria-hidden="true"></span> Enphase
-								(kWh)
+								<span class="gw-route-dot bg-[var(--color-brand-enphase)]" aria-hidden="true"
+								></span> Enphase (kWh)
 							</span>
 							<span class="flex items-center gap-1.5">
-								<span class="gw-route-dot bg-[var(--color-route-battery)]" aria-hidden="true"
-								></span> Tesla Solar CT (kWh)
+								<span class="gw-route-dot bg-[var(--color-brand-tesla)]" aria-hidden="true"></span> Tesla
+								Solar CT (kWh)
 							</span>
 						{:else if activeLens === 'grid'}
 							<span class="flex items-center gap-1.5">
@@ -538,7 +539,7 @@
 							</span>
 						{:else}
 							<span class="flex items-center gap-1.5">
-								<span class="gw-route-dot bg-[var(--color-route-hvac)]" aria-hidden="true"></span> Ecobee
+								<span class="gw-route-dot bg-[var(--color-brand-ecobee)]" aria-hidden="true"></span> Ecobee
 								HVAC (kWh)
 							</span>
 							<span class="flex items-center gap-1.5">
@@ -852,13 +853,13 @@
 									<th scope="row" class="gw-mono">{row.date}</th>
 									<td
 										data-label="Enphase"
-										class="gw-mono text-right text-[var(--color-route-solar)]"
+										class="gw-mono text-right text-[var(--color-brand-enphase)]"
 									>
 										{row.hasEnphase ? row.enphaseSolarKwh : '—'}
 									</td>
 									<td
 										data-label="Tesla Solar"
-										class="gw-mono text-right text-[var(--color-route-battery)]"
+										class="gw-mono text-right text-[var(--color-brand-tesla)]"
 									>
 										{row.hasTesla ? row.teslaSolarKwh : '—'}
 									</td>
@@ -877,7 +878,7 @@
 									</td>
 									<td
 										data-label="Util Fwd"
-										class="gw-mono text-right text-[var(--color-route-grid)]"
+										class="gw-mono text-right text-[var(--color-brand-utilityapi)]"
 									>
 										{row.hasUtilityApi ? row.utilityFwdKwh : '—'}
 									</td>
@@ -905,11 +906,14 @@
 									</td>
 									<td
 										data-label="HVAC kWh"
-										class="gw-mono text-right text-[var(--color-route-hvac)]"
+										class="gw-mono text-right text-[var(--color-brand-ecobee)]"
 									>
 										{row.hasEcobee ? row.ecobeeHvacKwh : '—'}
 									</td>
-									<td data-label="HVAC %" class="gw-mono text-right text-[var(--color-route-hvac)]">
+									<td
+										data-label="HVAC %"
+										class="gw-mono text-right text-[var(--color-brand-ecobee)]"
+									>
 										{row.hvacSharePct !== null ? `${row.hvacSharePct}%` : '—'}
 									</td>
 									<td data-label="Temp" class="gw-mono text-right text-[var(--color-ink-muted)]">

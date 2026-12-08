@@ -233,6 +233,12 @@ async function main() {
 	console.log(`[migrate] Upserted ${migratedTrmnl} trmnl_devices rows`);
 
 	// 2. Migrate UtilityApiIntervals -> utilityapi_intervals in batches of 14 (14 * 7 = 98 <= D1's 100-param limit)
+	const toCanonicalIso = (ts: string): string => {
+		const trimmed = ts.trim();
+		const parsed = new Date(trimmed);
+		return !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : trimmed;
+	};
+
 	const batchSize = 14;
 	let migratedIntervals = 0;
 	for (let i = 0; i < intervalRows.length; i += batchSize) {
@@ -240,13 +246,16 @@ async function main() {
 		const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?)').join(', ');
 		const params: unknown[] = [];
 		for (const item of chunk) {
+			const fwd = item.fwd ?? null;
+			const rev = item.rev != null ? Math.abs(item.rev) : null;
+			const net = fwd != null && rev != null ? Number((fwd - rev).toFixed(6)) : (item.net ?? null);
 			params.push(
 				item.meter_uid,
-				item.start,
-				item.end,
-				item.fwd ?? null,
-				item.rev ?? null,
-				item.net ?? null,
+				toCanonicalIso(item.start),
+				toCanonicalIso(item.end),
+				fwd,
+				rev,
+				net,
 				item.created_at ?? nowIso
 			);
 		}

@@ -168,7 +168,7 @@
 					Powerwall sites actively syncing telemetry into CompareEnergy.
 				</p>
 			</div>
-			<span class="gw-badge gw-badge-battery">{data.userSites.length} Linked</span>
+			<span class="gw-badge gw-badge-tesla">{data.userSites.length} Linked</span>
 		</div>
 
 		{#if data.userSites.length === 0}

@@ -80,9 +80,9 @@
 			<div class="gw-kpi-cell">
 				<div class="gw-kpi-label">
 					<span>Enphase Production</span>
-					<span class="gw-route-dot bg-[var(--color-route-solar)]" aria-hidden="true"></span>
+					<span class="gw-route-dot bg-[var(--color-brand-enphase)]" aria-hidden="true"></span>
 				</div>
-				<div class="gw-kpi-value text-[var(--color-route-solar)]">
+				<div class="gw-kpi-value text-[var(--color-brand-enphase)]">
 					{data.summary.totalEnphaseKwh} <span class="gw-kpi-unit">kWh</span>
 				</div>
 				<p class="gw-kpi-meta">Reported at roof microinverters</p>
@@ -91,9 +91,9 @@
 			<div class="gw-kpi-cell">
 				<div class="gw-kpi-label">
 					<span>Tesla CT Production</span>
-					<span class="gw-route-dot bg-[var(--color-route-battery)]" aria-hidden="true"></span>
+					<span class="gw-route-dot bg-[var(--color-brand-tesla)]" aria-hidden="true"></span>
 				</div>
-				<div class="gw-kpi-value text-[var(--color-route-battery)]">
+				<div class="gw-kpi-value text-[var(--color-brand-tesla)]">
 					{data.summary.totalTeslaKwh} <span class="gw-kpi-unit">kWh</span>
 				</div>
 				<p class="gw-kpi-meta">Reported via Powerwall Gateway CTs</p>
@@ -225,12 +225,12 @@
 				</div>
 				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
 					<span class="flex items-center gap-2">
-						<span class="h-0.5 w-5 bg-[var(--color-route-solar)]" aria-hidden="true"></span>
+						<span class="h-0.5 w-5 bg-[var(--color-brand-enphase)]" aria-hidden="true"></span>
 						Enphase meter
 					</span>
 					<span class="flex items-center gap-2">
 						<span
-							class="w-5 border-t-2 border-dashed border-[var(--color-route-battery)]"
+							class="w-5 border-t-2 border-dashed border-[var(--color-brand-tesla)]"
 							aria-hidden="true"
 						></span>
 						Tesla
@@ -278,7 +278,7 @@
 							<path
 								d={chart.enphase.path}
 								fill="none"
-								stroke="var(--color-route-solar)"
+								stroke="var(--color-brand-enphase)"
 								stroke-width="2.5"
 								stroke-linejoin="round"
 								vector-effect="non-scaling-stroke"
@@ -286,19 +286,19 @@
 							<path
 								d={chart.tesla.path}
 								fill="none"
-								stroke="var(--color-route-battery)"
+								stroke="var(--color-brand-tesla)"
 								stroke-width="2.5"
 								stroke-dasharray="6 4"
 								stroke-linejoin="round"
 								vector-effect="non-scaling-stroke"
 							/>
 							{#each chart.enphase.points as point (point.start)}
-								<circle cx={point.x} cy={point.y} r="3" fill="var(--color-route-solar)">
+								<circle cx={point.x} cy={point.y} r="3" fill="var(--color-brand-enphase)">
 									<title>Enphase, {intervalTime(point.start)}: {point.value.toFixed(3)} kWh</title>
 								</circle>
 							{/each}
 							{#each chart.tesla.points as point (point.start)}
-								<circle cx={point.x} cy={point.y} r="3" fill="var(--color-route-battery)">
+								<circle cx={point.x} cy={point.y} r="3" fill="var(--color-brand-tesla)">
 									<title>Tesla, {intervalTime(point.start)}: {point.value.toFixed(3)} kWh</title>
 								</circle>
 							{/each}
@@ -457,7 +457,7 @@
 								<th scope="row" class="gw-mono">{row.date}</th>
 								<td data-label="Enphase (kWh)" class="gw-mono text-right">
 									{#if row.hasEnphase}
-										<span class="font-semibold text-[var(--color-route-solar)]">
+										<span class="font-semibold text-[var(--color-brand-enphase)]">
 											{row.enphaseKwh}
 										</span>
 									{:else}
@@ -466,7 +466,7 @@
 								</td>
 								<td data-label="Tesla (kWh)" class="gw-mono text-right">
 									{#if row.hasTesla}
-										<span class="font-semibold text-[var(--color-route-battery)]">
+										<span class="font-semibold text-[var(--color-brand-tesla)]">
 											{row.teslaKwh}
 										</span>
 									{:else}
@@ -501,9 +501,9 @@
 									{#if row.hasEnphase && row.hasTesla}
 										<span class="gw-badge gw-badge-ok">Matched</span>
 									{:else if row.hasEnphase}
-										<span class="gw-badge gw-badge-solar">Enphase only</span>
+										<span class="gw-badge gw-badge-enphase">Enphase only</span>
 									{:else}
-										<span class="gw-badge gw-badge-battery">Tesla only</span>
+										<span class="gw-badge gw-badge-tesla">Tesla only</span>
 									{/if}
 								</td>
 							</tr>

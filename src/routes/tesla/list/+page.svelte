@@ -28,7 +28,7 @@
 		<section class="gw-panel">
 			<div class="gw-panel-header">
 				<h2 class="gw-h2">Available Tesla Sites</h2>
-				<span class="gw-badge gw-badge-battery">{data.item.response.length} Found</span>
+				<span class="gw-badge gw-badge-tesla">{data.item.response.length} Found</span>
 			</div>
 			<div class="gw-panel-body">
 				<form method="POST" class="space-y-4">

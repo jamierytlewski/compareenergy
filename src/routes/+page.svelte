@@ -191,7 +191,7 @@
 					class="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[var(--color-surface-subtle)]"
 				>
 					<div class="flex items-center gap-2.5">
-						<span class="gw-route-dot bg-[var(--color-route-grid)]" aria-hidden="true"></span>
+						<span class="gw-route-dot bg-[var(--color-brand-utilityapi)]" aria-hidden="true"></span>
 						<div>
 							<div class="text-xs font-semibold text-[var(--color-ink)]">UtilityAPI Grid</div>
 							<div class="gw-mono text-[11px] text-[var(--color-ink-faint)]">
@@ -201,7 +201,7 @@
 					</div>
 					<span
 						class="gw-badge {overview?.providers.utilityapi?.connected
-							? 'gw-badge-grid'
+							? 'gw-badge-utilityapi'
 							: 'gw-badge-neutral'}"
 					>
 						{overview?.providers.utilityapi?.connected ? 'Online' : 'Link'}
@@ -213,7 +213,7 @@
 					class="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[var(--color-surface-subtle)]"
 				>
 					<div class="flex items-center gap-2.5">
-						<span class="gw-route-dot bg-[var(--color-route-solar)]" aria-hidden="true"></span>
+						<span class="gw-route-dot bg-[var(--color-brand-enphase)]" aria-hidden="true"></span>
 						<div>
 							<div class="text-xs font-semibold text-[var(--color-ink)]">Enphase Solar</div>
 							<div class="gw-mono text-[11px] text-[var(--color-ink-faint)]">
@@ -223,7 +223,7 @@
 					</div>
 					<span
 						class="gw-badge {overview?.providers.enphase?.connected
-							? 'gw-badge-solar'
+							? 'gw-badge-enphase'
 							: 'gw-badge-neutral'}"
 					>
 						{overview?.providers.enphase?.connected ? 'Online' : 'Link'}
@@ -235,7 +235,7 @@
 					class="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[var(--color-surface-subtle)]"
 				>
 					<div class="flex items-center gap-2.5">
-						<span class="gw-route-dot bg-[var(--color-route-battery)]" aria-hidden="true"></span>
+						<span class="gw-route-dot bg-[var(--color-brand-tesla)]" aria-hidden="true"></span>
 						<div>
 							<div class="text-xs font-semibold text-[var(--color-ink)]">Tesla Powerwall</div>
 							<div class="gw-mono text-[11px] text-[var(--color-ink-faint)]">
@@ -245,7 +245,7 @@
 					</div>
 					<span
 						class="gw-badge {overview?.providers.tesla?.connected
-							? 'gw-badge-battery'
+							? 'gw-badge-tesla'
 							: 'gw-badge-neutral'}"
 					>
 						{overview?.providers.tesla?.connected ? 'Online' : 'Link'}
@@ -257,7 +257,7 @@
 					class="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-[var(--color-surface-subtle)]"
 				>
 					<div class="flex items-center gap-2.5">
-						<span class="gw-route-dot bg-[var(--color-route-hvac)]" aria-hidden="true"></span>
+						<span class="gw-route-dot bg-[var(--color-brand-ecobee)]" aria-hidden="true"></span>
 						<div>
 							<div class="text-xs font-semibold text-[var(--color-ink)]">Ecobee HVAC</div>
 							<div class="gw-mono text-[11px] text-[var(--color-ink-faint)]">
@@ -267,7 +267,7 @@
 					</div>
 					<span
 						class="gw-badge {overview?.providers.ecobee?.connected
-							? 'gw-badge-hvac'
+							? 'gw-badge-ecobee'
 							: 'gw-badge-neutral'}"
 					>
 						{overview?.providers.ecobee?.connected ? 'Online' : 'Link'}

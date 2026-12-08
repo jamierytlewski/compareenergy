@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/d1';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -152,7 +154,7 @@ describe('UtilityAPI service', () => {
 
 		const firstRow = sqlite
 			.prepare('SELECT fwd_kwh, net_kwh FROM utilityapi_intervals WHERE start = ?')
-			.get('2026-07-01T00:00:00Z') as { fwd_kwh: number; net_kwh: number };
+			.get('2026-07-01T00:00:00.000Z') as { fwd_kwh: number; net_kwh: number };
 		expect(firstRow.fwd_kwh).toBe(2.5);
 		expect(firstRow.net_kwh).toBe(2.5);
 	});
@@ -225,8 +227,8 @@ describe('UtilityAPI service', () => {
 
 		expect(syncResult.syncedCount).toBe(2);
 		expect(syncResult.pagesFetched).toBe(2);
-		expect(syncResult.earliestStart).toBe('2026-08-10T04:00:00Z');
-		expect(syncResult.latestEnd).toBe('2026-08-12T05:00:00Z');
+		expect(syncResult.earliestStart).toBe('2026-08-10T04:00:00.000Z');
+		expect(syncResult.latestEnd).toBe('2026-08-12T05:00:00.000Z');
 
 		await syncUtilityApiMeterIncremental(db, { meterUid: 'meter_abc', siteId: 'site_1' });
 		// Incremental sync should start 1 day before latest stored start ('2026-08-12' -> '2026-08-11')
@@ -250,5 +252,166 @@ describe('UtilityAPI service', () => {
 		});
 		expect(res.pagesFetched).toBe(1);
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
+	it('normalizes equivalent timestamps across formats into a single canonical UTC row', async () => {
+		const { db, sqlite } = createD1TestDb();
+
+		const variants = [
+			'2026-12-05T05:00:00+00:00',
+			'2026-12-05T00:00:00-05:00',
+			'2026-12-05T00:00:00.000000-05:00',
+			'2026-12-05T05:00:00Z'
+		];
+
+		for (const start of variants) {
+			await upsertUtilityApiIntervals(
+				db,
+				'1603695',
+				[
+					{
+						start,
+						end: '2026-12-05T01:00:00.000000-05:00',
+						datapoints: [
+							{ type: 'fwd', value: 0.49, unit: 'kwh' },
+							{ type: 'rev', value: 0, unit: 'kwh' },
+							{ type: 'net', value: 0.49, unit: 'kwh' }
+						]
+					}
+				],
+				'site_1'
+			);
+		}
+
+		const rows = sqlite
+			.prepare('SELECT start, end, fwd_kwh, rev_kwh, net_kwh FROM utilityapi_intervals')
+			.all() as Array<{
+			start: string;
+			end: string;
+			fwd_kwh: number;
+			rev_kwh: number;
+			net_kwh: number;
+		}>;
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toEqual({
+			start: '2026-12-05T05:00:00.000Z',
+			end: '2026-12-05T06:00:00.000Z',
+			fwd_kwh: 0.49,
+			rev_kwh: 0,
+			net_kwh: 0.49
+		});
+	});
+
+	it('normalizes negative rev datapoints to non-negative export magnitude and fwd - rev net', async () => {
+		const { db, sqlite } = createD1TestDb();
+
+		await upsertUtilityApiIntervals(
+			db,
+			'1603695',
+			[
+				{
+					start: '2026-09-10T14:00:00.000000-04:00',
+					end: '2026-09-10T15:00:00.000000-04:00',
+					datapoints: [
+						{ type: 'fwd', value: 0.002, unit: 'kwh' },
+						{ type: 'rev', value: -0.834, unit: 'kwh' },
+						{ type: 'net', value: 0.836, unit: 'kwh' }
+					]
+				},
+				{
+					start: '2026-07-01T00:00:00Z',
+					end: '2026-07-01T01:00:00Z',
+					datapoints: [
+						{ type: 'fwd', value: 1.25, unit: 'kwh' },
+						{ type: 'rev', value: 0.25, unit: 'kwh' },
+						{ type: 'net', value: 1.0, unit: 'kwh' }
+					]
+				}
+			],
+			'site_1'
+		);
+
+		const exportRow = sqlite
+			.prepare('SELECT fwd_kwh, rev_kwh, net_kwh FROM utilityapi_intervals WHERE start = ?')
+			.get('2026-09-10T18:00:00.000Z') as {
+			fwd_kwh: number;
+			rev_kwh: number;
+			net_kwh: number;
+		};
+		expect(exportRow).toEqual({
+			fwd_kwh: 0.002,
+			rev_kwh: 0.834,
+			net_kwh: -0.832
+		});
+
+		const positiveRevRow = sqlite
+			.prepare('SELECT fwd_kwh, rev_kwh, net_kwh FROM utilityapi_intervals WHERE start = ?')
+			.get('2026-07-01T00:00:00.000Z') as {
+			fwd_kwh: number;
+			rev_kwh: number;
+			net_kwh: number;
+		};
+		expect(positiveRevRow).toEqual({
+			fwd_kwh: 1.25,
+			rev_kwh: 0.25,
+			net_kwh: 1.0
+		});
+	});
+
+	it('migration 0006 deduplicates mixed timestamp formats, preserves site_id, and fixes rev/net signs', () => {
+		const { sqlite } = createD1TestDb();
+		sqlite.exec(`
+			INSERT INTO utilityapi_intervals (meter_uid, site_id, start, end, fwd_kwh, rev_kwh, net_kwh, created_at)
+			VALUES
+				('1603695', 'site_1', '2026-09-10T14:00:00-04:00', '2026-09-10T15:00:00-04:00', 0.002, 0.834, -0.832, '2026-11-27T20:01:14.000Z'),
+				('1603695', 'site_1', '2026-09-10T14:00:00.000000-04:00', '2026-09-10T15:00:00.000000-04:00', 0.002, -0.834, 0.836, '2026-12-08T02:27:55.057Z'),
+				('1603695', NULL, '2026-09-10T18:00:00+00:00', '2026-09-10T19:00:00+00:00', 0.002, -0.834, 0.836, '2026-09-13T01:07:58.100387+00:00'),
+				('1603695', NULL, '2026-12-06T04:00:00+00:00', '2026-12-06T05:00:00+00:00', 0.566, 0, 0.566, '2026-12-07T01:06:18.207106+00:00'),
+				('1603695', 'site_1', '2026-12-05T23:00:00.000000-05:00', '2026-12-06T00:00:00.000000-05:00', 0.566, 0, 0.566, '2026-12-08T02:20:59.626Z');
+		`);
+
+		const migrationSql = readFileSync(
+			resolve(process.cwd(), 'drizzle/migrations/0006_dedupe_normalize_utilityapi_intervals.sql'),
+			'utf8'
+		);
+		for (const stmt of migrationSql.split('--> statement-breakpoint')) {
+			const trimmed = stmt.trim();
+			if (trimmed) sqlite.exec(trimmed);
+		}
+
+		const rows = sqlite
+			.prepare(
+				'SELECT meter_uid, site_id, start, end, fwd_kwh, rev_kwh, net_kwh FROM utilityapi_intervals ORDER BY start'
+			)
+			.all() as Array<{
+			meter_uid: string;
+			site_id: string | null;
+			start: string;
+			end: string;
+			fwd_kwh: number;
+			rev_kwh: number;
+			net_kwh: number;
+		}>;
+
+		expect(rows).toEqual([
+			{
+				meter_uid: '1603695',
+				site_id: 'site_1',
+				start: '2026-09-10T18:00:00.000Z',
+				end: '2026-09-10T19:00:00.000Z',
+				fwd_kwh: 0.002,
+				rev_kwh: 0.834,
+				net_kwh: -0.832
+			},
+			{
+				meter_uid: '1603695',
+				site_id: 'site_1',
+				start: '2026-12-06T04:00:00.000Z',
+				end: '2026-12-06T05:00:00.000Z',
+				fwd_kwh: 0.566,
+				rev_kwh: 0,
+				net_kwh: 0.566
+			}
+		]);
 	});
 });

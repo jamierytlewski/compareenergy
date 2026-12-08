@@ -43,6 +43,13 @@
       "when": 1795700000000,
       "tag": "0005_add_performance_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796698000000,
+      "tag": "0006_dedupe_normalize_utilityapi_intervals",
+      "breakpoints": true
     }
   ]
 }

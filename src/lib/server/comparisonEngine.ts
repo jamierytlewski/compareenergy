@@ -409,7 +409,7 @@ export async function getUnifiedComparison(
 			}
 		} else {
 			existing.fwdKwh += row.fwd_kwh ?? 0;
-			existing.revKwh += row.rev_kwh ?? 0;
+			existing.revKwh += Math.abs(row.rev_kwh ?? 0);
 		}
 		utilityByDate.set(date, existing);
 	}

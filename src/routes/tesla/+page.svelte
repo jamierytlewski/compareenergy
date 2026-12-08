@@ -23,7 +23,7 @@
 	<section class="gw-panel">
 		<div class="gw-panel-header">
 			<h2 class="gw-h2">Tesla Fleet API OAuth</h2>
-			<span class="gw-badge gw-badge-battery">Energy Telemetry</span>
+			<span class="gw-badge gw-badge-tesla">Energy Telemetry</span>
 		</div>
 		<div class="gw-panel-body space-y-4">
 			{#if data.teslaClientId}

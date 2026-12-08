@@ -132,12 +132,12 @@
 		<div class="gw-panel flex flex-col justify-between">
 			<div class="gw-panel-header">
 				<div class="flex items-center gap-2">
-					<span class="gw-route-dot bg-[var(--color-route-battery)]" aria-hidden="true"></span>
+					<span class="gw-route-dot bg-[var(--color-brand-tesla)]" aria-hidden="true"></span>
 					<h2 class="gw-h3">Tesla Powerwall</h2>
 				</div>
 				<span
 					class="gw-badge {data.integrations.tesla.connected
-						? 'gw-badge-battery'
+						? 'gw-badge-tesla'
 						: 'gw-badge-neutral'}"
 				>
 					{data.integrations.tesla.connected ? 'Connected' : 'Not Connected'}
@@ -158,12 +158,12 @@
 		<div class="gw-panel flex flex-col justify-between">
 			<div class="gw-panel-header">
 				<div class="flex items-center gap-2">
-					<span class="gw-route-dot bg-[var(--color-route-solar)]" aria-hidden="true"></span>
+					<span class="gw-route-dot bg-[var(--color-brand-enphase)]" aria-hidden="true"></span>
 					<h2 class="gw-h3">Enphase Solar</h2>
 				</div>
 				<span
 					class="gw-badge {data.integrations.enphase.connected
-						? 'gw-badge-solar'
+						? 'gw-badge-enphase'
 						: 'gw-badge-neutral'}"
 				>
 					{data.integrations.enphase.connected ? 'Connected' : 'Not Connected'}
@@ -184,12 +184,12 @@
 		<div class="gw-panel flex flex-col justify-between">
 			<div class="gw-panel-header">
 				<div class="flex items-center gap-2">
-					<span class="gw-route-dot bg-[var(--color-route-grid)]" aria-hidden="true"></span>
+					<span class="gw-route-dot bg-[var(--color-brand-utilityapi)]" aria-hidden="true"></span>
 					<h2 class="gw-h3">UtilityAPI Smart Meter</h2>
 				</div>
 				<span
 					class="gw-badge {data.integrations.utilityapi.connected
-						? 'gw-badge-grid'
+						? 'gw-badge-utilityapi'
 						: 'gw-badge-neutral'}"
 				>
 					{data.integrations.utilityapi.connected ? 'Connected' : 'Configure'}
@@ -212,12 +212,12 @@
 		<div class="gw-panel flex flex-col justify-between">
 			<div class="gw-panel-header">
 				<div class="flex items-center gap-2">
-					<span class="gw-route-dot bg-[var(--color-route-hvac)]" aria-hidden="true"></span>
+					<span class="gw-route-dot bg-[var(--color-brand-ecobee)]" aria-hidden="true"></span>
 					<h2 class="gw-h3">Ecobee HVAC</h2>
 				</div>
 				<span
 					class="gw-badge {data.integrations.ecobee.connected
-						? 'gw-badge-hvac'
+						? 'gw-badge-ecobee'
 						: 'gw-badge-neutral'}"
 				>
 					{data.integrations.ecobee.connected ? 'Connected' : 'Not Connected'}

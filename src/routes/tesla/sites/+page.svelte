@@ -179,7 +179,7 @@
 									{site.id || '—'}
 								</td>
 								<td data-label="Status" class="text-right">
-									<span class="gw-badge {isLinked ? 'gw-badge-battery' : 'gw-badge-neutral'}">
+									<span class="gw-badge {isLinked ? 'gw-badge-tesla' : 'gw-badge-neutral'}">
 										{isLinked ? 'Linked' : 'Unlinked'}
 									</span>
 								</td>

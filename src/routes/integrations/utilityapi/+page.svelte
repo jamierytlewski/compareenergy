@@ -61,7 +61,7 @@
 					<span>Meter Link</span>
 					<span
 						class="gw-route-dot {data.meterUid
-							? 'bg-[var(--color-route-grid)]'
+							? 'bg-[var(--color-brand-utilityapi)]'
 							: 'bg-[var(--color-ink-faint)]'}"
 						aria-hidden="true"
 					></span>
@@ -94,7 +94,9 @@
 
 			<div class="gw-kpi-cell">
 				<div class="gw-kpi-label">Webhook Endpoint</div>
-				<div class="gw-mono mt-1 truncate text-xs font-semibold text-[var(--color-route-grid)]">
+				<div
+					class="gw-mono mt-1 truncate text-xs font-semibold text-[var(--color-brand-utilityapi)]"
+				>
 					/utilityapi/webhook
 				</div>
 				<p class="gw-kpi-meta">
@@ -112,7 +114,7 @@
 			<div class="gw-panel">
 				<div class="gw-panel-header">
 					<h2 class="gw-h2">1. Meter &amp; API Token</h2>
-					<span class="gw-badge gw-badge-grid">Credentials</span>
+					<span class="gw-badge gw-badge-utilityapi">Credentials</span>
 				</div>
 				<div class="gw-panel-body space-y-4">
 					<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
