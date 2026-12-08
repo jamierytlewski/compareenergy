@@ -5,15 +5,8 @@
 **Unified Self-Hosted Home Energy Hub & Solar Payback Platform on Cloudflare Free Tier**
 
 [![CI & Deploy](https://github.com/jamierytlewski/compareenergy/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/jamierytlewski/compareenergy/actions/workflows/deploy.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat)](LICENSE)
-[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat&logo=cloudflare&logoColor=white)](https://workers.cloudflare.com)
 
-[![SvelteKit 3](https://img.shields.io/badge/SvelteKit-3-FF3E00?style=flat&logo=svelte&logoColor=white)](https://svelte.dev/docs/kit)
-[![Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat&logo=svelte&logoColor=white)](https://svelte.dev)
-[![TypeScript 7](https://img.shields.io/badge/TypeScript-7-3178C6?style=flat&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Tailwind CSS v4](https://img.shields.io/badge/Tailwind_CSS-v4-38BDF8?style=flat&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
-[![Bun](https://img.shields.io/badge/Bun-Runtime-18181B?style=flat&logo=bun&logoColor=white)](https://bun.sh)
-[![Vite+](https://img.shields.io/badge/Vite%2B-Toolchain-646CFF?style=flat&logo=vite&logoColor=white)](https://viteplus.dev)
+[Cloudflare Workers](https://workers.cloudflare.com) · [SvelteKit 3](https://svelte.dev/docs/kit) · [Svelte 5](https://svelte.dev) · [TypeScript 7](https://www.typescriptlang.org) · [Tailwind CSS v4](https://tailwindcss.com) · [Bun](https://bun.sh) · [Vite+](https://viteplus.dev) · [MIT License](LICENSE)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jamierytlewski/compareenergy)
 
