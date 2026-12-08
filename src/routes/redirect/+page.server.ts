@@ -1,66 +1,140 @@
-import type { PageServerLoad } from './$types';
-import { CLIENT_ID, CLIENT_SECRET, AUDIENCE, TESLA_TOKEN_URL } from '$env/static/private';
-import type { Token } from '../../models/Token';
-import { supabase } from '$lib/supabaseClient';
+import { env } from 'cloudflare:workers';
 import { redirect } from '@sveltejs/kit';
+import { and, eq } from 'drizzle-orm';
+import { trmnlDevicesTable } from '../../db/schema';
+import { verifySecretConstantTime } from '#lib/server/crypto.ts';
+import { getDb } from '#lib/server/db.ts';
+import { logError } from '#lib/server/log.ts';
+import { isHttpsOrigin, parseOriginList, resolveRequestOrigin } from '#lib/server/origin.ts';
+import { getOrCreateDefaultSite, upsertProviderConnection } from '#lib/server/sites.ts';
+import type { Token } from '../../models/Token';
+import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, fetch, url, request }) => {
-	const code = url.searchParams.get('code');
-	const uuid = url.searchParams.get('state');
+interface TeslaOAuthCookieState {
+	nonce: string;
+	trmnlUuid?: string | null;
+}
 
-	let redirectUri = `${url.origin}/redirect`;
-	if (request.headers.get('x-forwarded-proto') === 'https') {
-		redirectUri = redirectUri.replace('http://', 'https://');
+export const load: PageServerLoad = async ({ cookies, fetch, url, request, locals }) => {
+	const userId = locals.user?.id;
+	const email = locals.user?.email;
+	if (!userId || !email) {
+		throw redirect(303, `/login?redirect=${encodeURIComponent('/tesla')}`);
 	}
 
-	console.log('this is the code', code);
-	console.log('this is the uuid', uuid);
-	console.log('this is the url', url.origin);
-	console.log('this is the redirectUri', redirectUri);
+	const oauthError = url.searchParams.get('error') || url.searchParams.get('error_description');
+	const code = url.searchParams.get('code');
+	const incomingState = url.searchParams.get('state');
+	const rawCookie = cookies.get('tesla_oauth_state');
+	cookies.delete('tesla_oauth_state', { path: '/' });
 
-	const res = await fetch(`${TESLA_TOKEN_URL}`, {
+	let parsedCookie: TeslaOAuthCookieState | null = null;
+	if (rawCookie) {
+		try {
+			parsedCookie = JSON.parse(rawCookie) as TeslaOAuthCookieState;
+		} catch {
+			parsedCookie = null;
+		}
+	}
+
+	const isValidState = await verifySecretConstantTime(incomingState, parsedCookie?.nonce);
+	if (!isValidState) {
+		return { code, error: 'Invalid or missing Tesla OAuth state. Please start again from /tesla.' };
+	}
+
+	if (oauthError) {
+		return { code, error: `Tesla OAuth error: ${oauthError}` };
+	}
+
+	if (!code) {
+		return { code: null, error: 'Missing Tesla authorization code' };
+	}
+
+	const origin = resolveRequestOrigin(
+		url,
+		request,
+		parseOriginList([env.TRUSTED_ORIGINS, env.BETTER_AUTH_URL, env.ORIGIN])
+	);
+	const redirectUri = `${origin}/redirect`;
+	const tokenUrl =
+		env.TESLA_TOKEN_URL || 'https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token';
+	const clientId = env.CLIENT_ID || env.TESLA_CLIENT_ID || '';
+	const clientSecret = env.CLIENT_SECRET || '';
+	const audience = env.AUDIENCE || 'https://fleet-api.prd.na.vn.cloud.tesla.com';
+
+	const res = await fetch(tokenUrl, {
 		method: 'POST',
 		headers: {
 			'Content-Type': 'application/x-www-form-urlencoded'
 		},
 		body: new URLSearchParams({
 			grant_type: 'authorization_code',
-			code: code ?? '',
-			client_id: CLIENT_ID,
-			client_secret: CLIENT_SECRET,
-			audience: AUDIENCE,
+			code,
+			client_id: clientId,
+			client_secret: clientSecret,
+			audience,
 			redirect_uri: redirectUri
 		})
 	});
-	const item = (await res.json()) as Token;
 
-	console.log(item);
+	if (!res.ok) {
+		const errText = await res.text();
+		logError('tesla_oauth_token_exchange_failed', {
+			status: res.status,
+			body: errText.slice(0, 500)
+		});
+		return { code, error: 'Failed to exchange Tesla authorization code' };
+	}
+
+	const item = (await res.json()) as Token;
+	const secure = isHttpsOrigin(origin);
 
 	cookies.set('access_token', item.access_token, {
-		path: '/'
+		path: '/',
+		httpOnly: true,
+		secure,
+		sameSite: 'lax'
 	});
 
 	cookies.set('refresh_token', item.refresh_token, {
-		path: '/'
+		path: '/',
+		httpOnly: true,
+		secure,
+		sameSite: 'lax'
 	});
 
-	if (uuid) {
-		// Insert the token data into Supabase
-		const { error } = await supabase
-			.from('Trmnl') // Replace 'tokens' with your actual table name
-			.update({
+	const db = getDb();
+	const defaultSite = await getOrCreateDefaultSite(db, {
+		id: userId,
+		email,
+		name: locals.user?.name
+	});
+	await upsertProviderConnection(db, {
+		userId,
+		siteId: defaultSite.id,
+		provider: 'tesla',
+		externalAccountId: defaultSite.tesla_site_id || null,
+		accessToken: item.access_token,
+		refreshToken: item.refresh_token
+	});
+
+	const trmnlUuid = parsedCookie?.trmnlUuid;
+	if (trmnlUuid) {
+		const updated = await db
+			.update(trmnlDevicesTable)
+			.set({
 				access_token: item.access_token,
-				refresh_token: item.refresh_token // Assuming refresh_token is part of the Token type
+				refresh_token: item.refresh_token,
+				updated_at: new Date().toISOString()
 			})
-			.eq('uuid', uuid);
-		console.log('Supabase insert result:', { error });
-		if (error) {
-			console.error('Error inserting into Supabase:', error);
-			return { code, error: 'Failed to save tokens to database' };
+			.where(and(eq(trmnlDevicesTable.uuid, trmnlUuid), eq(trmnlDevicesTable.user_id, userId)))
+			.returning({ uuid: trmnlDevicesTable.uuid });
+
+		if (updated.length === 0) {
+			return { code, error: 'Forbidden: TRMNL device not owned by current user' };
 		}
 
-		// Redirect to the settings page with the uuid
-		throw redirect(303, `/trmnl/settings?uuid=${uuid}`);
+		throw redirect(303, `/trmnl/settings?uuid=${encodeURIComponent(trmnlUuid)}`);
 	}
 
 	throw redirect(303, '/tesla/me');

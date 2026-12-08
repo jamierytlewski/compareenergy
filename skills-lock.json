@@ -1,46 +1,54 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
-    "cloudflare": {
-      "source": "cloudflare/skills",
+    "full-code-review": {
+      "source": "sveltejs/vite-devtools-svelte",
+      "commit": "2d5634583e9e4447a2e27b1b2765e934220db7bc",
       "sourceType": "github",
-      "skillPath": "skills/cloudflare/SKILL.md",
-      "computedHash": "61b6c4b68c6b155302edeb63779d39600d88a0029ef2bb0667aedc07c9732ba4"
+      "skillPath": ".claude/skills/full-code-review/SKILL.md",
+      "computedHash": "eab0e30ef2ac002d31e7afa9f67c18983e562d8425a2bb495694f2ac8288f49d"
     },
-    "cloudflare-email-service": {
-      "source": "cloudflare/skills",
+    "performance-investigation": {
+      "source": "sveltejs/svelte",
+      "commit": "35753ba313072d69f5a83aa3b208ce77fb26a1c6",
       "sourceType": "github",
-      "skillPath": "skills/cloudflare-email-service/SKILL.md",
-      "computedHash": "1e25b3f80019846897e4177eaf9859e2d2e1bf9852d2b08d6b4ef6ded5b8f519"
+      "skillPath": ".agents/skills/performance-investigation/SKILL.md",
+      "computedHash": "68870c69ee18239889469b030b192f415c1cb44665cf730fc3bc2cf66e25b8a1"
     },
-    "durable-objects": {
-      "source": "cloudflare/skills",
+    "svelte-code-writer": {
+      "source": "sveltejs/ai-tools",
+      "commit": "5c3ad9bac30f332e3e539d0a36a2c7822c44def2",
       "sourceType": "github",
-      "computedHash": "afa5e9dfcbbe3b70107d9f263a1c183ef89afbb5eb97f42be01cad7bd942958f"
+      "skillPath": "tools/skills/svelte-code-writer/SKILL.md",
+      "computedHash": "8eccb2e23091d482aeaca1c95db6c5aa34d055ac2d0c9797efbbecbe5a8e4fd0"
     },
-    "migrate-oxfmt": {
-      "source": "oxc-project/oxc",
+    "svelte-core-bestpractices": {
+      "source": "sveltejs/ai-tools",
+      "commit": "f9d22f2f7f7cd5e4596eef5d108a69ac8f0dd48d",
       "sourceType": "github",
-      "skillPath": ".agents/skills/migrate-oxfmt/SKILL.md",
-      "computedHash": "2fafbf1254573682378680e7c1bcd920e09b49502eb86ae7eb53e5e626cd6d64"
+      "skillPath": "tools/skills/svelte-core-bestpractices/SKILL.md",
+      "computedHash": "32070b91f54f92dba3f6e1739d82bf944c14e7a4a75cfe609a59bf1117c34338"
     },
-    "web-perf": {
-      "source": "cloudflare/skills",
+    "svelte-mcp-feedback": {
+      "source": "sveltejs/ai-tools",
+      "commit": "f9d22f2f7f7cd5e4596eef5d108a69ac8f0dd48d",
       "sourceType": "github",
-      "skillPath": "skills/web-perf/SKILL.md",
-      "computedHash": "603b94fca24096cc1d3063c3e70eca8d0cc3eb63467bcf7ddc0a95d21133d128"
+      "skillPath": "tools/skills/svelte-mcp-feedback/SKILL.md",
+      "computedHash": "f2b1f2873f394611c8c39567e982523c6dbf9a018125f92a3fb501eeca027248"
     },
-    "workers-best-practices": {
-      "source": "cloudflare/skills",
+    "vite-devtools-svelte-perf-audit": {
+      "source": "sveltejs/vite-devtools-svelte",
+      "commit": "2d5634583e9e4447a2e27b1b2765e934220db7bc",
       "sourceType": "github",
-      "skillPath": "skills/workers-best-practices/SKILL.md",
-      "computedHash": "7764ccc81dca3f9b4289817879464608eb1bd73cd607347d43ab5c1697a4b707"
+      "skillPath": "packages/vite-devtools-svelte/skills/vite-devtools-svelte-perf-audit/SKILL.md",
+      "computedHash": "df10819609e857279465ed6465a42090ab8ea39a905177edd54a07ef8984f7da"
     },
-    "wrangler": {
-      "source": "cloudflare/skills",
+    "vite-devtools-svelte-perf-fix": {
+      "source": "sveltejs/vite-devtools-svelte",
+      "commit": "2d5634583e9e4447a2e27b1b2765e934220db7bc",
       "sourceType": "github",
-      "skillPath": "skills/wrangler/SKILL.md",
-      "computedHash": "d6772400129d81396d655e1b5ab90067994a6a2033c62d96c911c12963eac0e5"
+      "skillPath": "packages/vite-devtools-svelte/skills/vite-devtools-svelte-perf-fix/SKILL.md",
+      "computedHash": "8ce3f24d469e31eeeb465f57fdcc49dfb695ae3fb9859fc6c12524f2a15ee533"
     }
   }
 }

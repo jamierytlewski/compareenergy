@@ -1,58 +1,194 @@
-# sv
+# CompareEnergy
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+<div align="center">
 
-## Creating a project
+**Unified Self-Hosted Home Energy Hub & Solar Payback Platform on Cloudflare Free Tier**
 
-If you're seeing this, you've probably already done this step. Congrats!
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com)
+[![SvelteKit 3](https://img.shields.io/badge/SvelteKit-3-FF3E00?logo=svelte&logoColor=white)](https://svelte.dev/docs/kit)
+[![Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white)](https://svelte.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Tailwind CSS v4](https://img.shields.io/badge/Tailwind-CSS_v4-38BDF8?logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
+[![Bun](https://img.shields.io/badge/Bun-Runtime-000000?logo=bun&logoColor=white)](https://bun.sh)
+[![Vite+](https://img.shields.io/badge/Vite+-Toolchain-646CFF?logo=vite&logoColor=white)](https://viteplus.dev)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jamierytlewski/compareenergy)
+
+</div>
+
+---
+
+## ⚡ What It Does
+
+**CompareEnergy** is a comprehensive, self-hosted home energy management hub designed to run seamlessly on the **Cloudflare Free Tier**. It reconciles real-time telemetry from solar inverters, battery storage, smart meters, and smart thermostats with utility billing data to track payback and optimize energy usage.
+
+### Core Modules
+
+1. **4-Way Energy Comparison (`/compare`)**
+   - Reconciles telemetry from **Tesla Powerwall** (5-minute CTs), **Enphase v4** (microinverters), **Consumers Energy / UtilityAPI** (revenue smart meter), and **Ecobee** (5-minute HVAC runtime calibrated to kWh).
+   - Identifies drift, phantom loads, and instantaneous generation vs. grid draw.
+   - The Enphase solar audit (`/enphase/compare`) charts daily hourly production or a month's average production by local clock hour, with observation counts for each source. It compares complete 30-minute periods using 15-minute production-meter readings and Tesla's 5- or 30-minute history. Incomplete hours are excluded rather than filled with zero; repeated daylight-saving hours count as separate observations.
+
+2. **Utility Bill Archive & Solar Payback (`/bills` & `/savings`)**
+   - Upload utility bills as PDFs directly to **Cloudflare R2**.
+   - Automatically extracts Time-of-Use (TOU) tiers, demand charges, and surcharges using fast regex parsers with a **Gemini / Workers AI** fallback.
+   - Cross-checks billed kWh against smart meter telemetry and projects real solar + battery ROI break-even dates.
+
+3. **Ecobee HVAC Auto-Calibration (`/integrations/ecobee`)**
+   - Syncs 5-minute `runtimeReport` intervals (or direct Ecobee CSV exports).
+   - Auto-estimates real compressor/fan kW draw by correlating HVAC runtime with overlapping 5-minute Powerwall home load telemetry.
+
+4. **TRMNL E-Ink Display Plugin (`/trmnl/*`)**
+   - Dedicated webhook & markup endpoints powering custom TRMNL e-ink dashboards.
+   - Supports 3 selectable layouts: `Classic Powerwall`, `Solar Compare`, and `Monthly Savings & Payback`.
+
+5. **"Ask Energy" Natural Language Analyst (`/compare`, web drawer & Bun TUI)**
+   - Conversational AI energy analyst over your local D1 database.
+   - Query your energy stats directly in the web app or via the companion Bun terminal interface (`bun run tui`, `bun run tui -- --demo`, `bun run tui -- --ask "What was my solar generation yesterday?"`).
+
+---
+
+## 🛠️ Tech Stack
+
+- **Framework**: SvelteKit 3 + Svelte 5 (Runes)
+- **Deployment**: Cloudflare Workers (Static Assets, D1 SQLite, R2 Storage, Workers AI, Cron Triggers)
+- **ORM & Migrations**: Drizzle ORM
+- **Authentication**: Better Auth (Google & GitHub OAuth, session management)
+- **Styling**: Tailwind CSS v4
+- **Runtime & Tooling**: Bun, Vite+ (`vp`)
+
+---
+
+## 🚀 Self-Hosting on Cloudflare Free Tier
+
+### One-Click Deploy (Recommended)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jamierytlewski/compareenergy)
+
+Clicking **Deploy to Cloudflare** clones this repository to your GitHub or GitLab account, automatically provisions the required Cloudflare resources from [`wrangler.jsonc`](wrangler.jsonc), runs the D1 Drizzle migrations, and deploys the Worker:
+
+- **Provisioned automatically:** D1 database (`compare_energy` + migrations in `drizzle/migrations`), R2 bucket (`BILLS_BUCKET`), Workers AI (`AI`), and hourly Cron Trigger (`15 * * * *`).
+- **Prerequisites:** Ensure **R2** is enabled in your Cloudflare dashboard (free tier included; Cloudflare requires a payment method on file to activate R2), and supply `BETTER_AUTH_SECRET` + `CRON_SECRET` in the setup wizard.
+- **Post-deploy setup:**
+  1. Note your live Worker URL (`https://<worker>.<subdomain>.workers.dev`) and set `BETTER_AUTH_URL` and `TRUSTED_ORIGINS` to that origin in **Workers & Pages -> Settings -> Variables and Secrets** (if not known ahead of time).
+  2. Configure at least one OAuth app (Google or GitHub) with callback URL `https://<worker>.<subdomain>.workers.dev/api/auth/callback/google` or `/api/auth/callback/github`, and add its client ID/secret as Worker secrets.
+  3. Optionally add energy provider secrets (`TESLA_CLIENT_ID`, `ENPHASE_API_KEY`, `UTILITY_API_KEY`, `ECOBEE_API_KEY`, `TRMNL_CLIENT_ID`, etc. from [`.env.example`](.env.example)) in **Variables and Secrets** or connect providers in the app UI.
+
+---
+
+### Manual Setup
+
+Follow these step-by-step instructions to deploy your own instance of CompareEnergy manually.
+
+### Prerequisites
+
+- [Bun](https://bun.sh) installed locally.
+- A [Cloudflare Account](https://dash.cloudflare.com) (Free tier is fully supported).
+
+### Step 1: Clone & Install Dependencies
 
 ```bash
-# create a new project in the current directory
-npx sv create
-
-# create a new project in my-app
-npx sv create my-app
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```bash
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
-```
-
-## Building
-
-To create a production version of your app:
-
-```bash
-npm run build
-```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
-
-## Using Bun
-
-This project can be developed and tested with [Bun](https://bun.sh). After installing Bun (`curl -fsSL https://bun.sh/install | bash`), install dependencies and start the dev server:
-
-```bash
+# Fork this repository first, then replace `your-username` with your GitHub username
+git clone https://github.com/your-username/compareenergy.git
+cd compareenergy
+cp .env.example .env
+cp .dev.vars.example .dev.vars   # Used by local Wrangler dev (`wrangler dev` / `bun run preview`); see .env.example for all optional provider/TUI/migration vars
 bun install
+```
+
+### Step 2: Configure Cloudflare D1 & R2
+
+1. [`wrangler.jsonc`](wrangler.jsonc) is committed at the repo root for one-click deploys. For manual self-hosting, either update `database_id` in `wrangler.jsonc` with your new D1 database ID or start fresh from `wrangler.jsonc.example`:
+   ```bash
+   cp wrangler.jsonc.example wrangler.jsonc
+   ```
+2. Create a local/remote D1 SQLite database:
+   ```bash
+   bunx wrangler d1 create compare_energy
+   ```
+3. Update `wrangler.jsonc` with your new database's `database_id`.
+4. Run database migrations:
+   ```bash
+   bun run d1:migrate:local
+   # For production deployment:
+   bun run d1:migrate
+   ```
+5. Create your Cloudflare R2 bucket for bill PDF uploads:
+   ```bash
+   bunx wrangler r2 bucket create compare-energy-bills
+   ```
+
+### Step 3: Configure Authentication & Secrets
+
+Edit your `.env` (for Vite/Bun scripts) and `.dev.vars` (for local Wrangler dev) files and set up your auth credentials:
+
+- **Google OAuth**: Create credentials in the [Google Cloud Console](https://console.cloud.google.com/) with callback URL `https://your-domain.workers.dev/api/auth/callback/google` (or `http://localhost:5173/api/auth/callback/google` for local dev).
+- **GitHub OAuth**: Create an OAuth App in GitHub Developer Settings with callback URL `https://your-domain.workers.dev/api/auth/callback/github`.
+- **Better Auth Secret (`BETTER_AUTH_SECRET`)**: Generate a secure secret using `openssl rand -hex 32`.
+- **Public URL (`BETTER_AUTH_URL`)**: Set to your public app origin (e.g., `https://your-domain.workers.dev` in production, or `http://localhost:5173` locally).
+- **Trusted Origins (`TRUSTED_ORIGINS`)**: Comma-separated list of allowed origins for Better Auth and Vite CSRF/host checks (e.g., `https://your-domain.workers.dev`).
+- **Allowed Household Emails (`ALLOWED_EMAILS`)**: **Strongly recommended for single-household deployments** — set a comma-separated list of authorized email addresses (e.g., `you@example.com,partner@example.com`) so unauthorized users cannot sign in or create accounts via OAuth.
+- **Cron Secret (`CRON_SECRET`)**: Shared bearer secret required by `/api/cron/*` endpoints (`Authorization: Bearer <CRON_SECRET>`).
+
+### Step 4: Connect Energy Providers
+
+Configure your optional energy integrations in `.env`:
+
+- **Tesla Fleet API**: `TESLA_CLIENT_ID`, `CLIENT_SECRET`.
+- **Enphase API v4**: `ENPHASE_API_KEY`, `ENPHASE_CLIENT_ID`, `ENPHASE_CLIENT_SECRET` (callback endpoint at `/enphase/callback`).
+- **UtilityAPI**: `UTILITY_API_KEY`, `UTILITY_API_WEBHOOK_SECRET` (webhook endpoint at `/utilityapi/webhook`).
+- **Ecobee**: `ECOBEE_API_KEY` (or upload CSVs directly through the UI).
+- **TRMNL**: `TRMNL_CLIENT_ID`, `TRMNL_CLIENT_SECRET`.
+
+Enphase's daily history and production-meter intervals are stored separately. Interval sync runs every six hours with a two-hour overlap for late readings; it requires a production meter and the corresponding Enphase API access. The Watt plan allows 1,000 calls per month: hourly daily-summary calls plus four interval calls per day use roughly 840–868 calls, before manual syncs or backfills. Enphase documents a two-year limit for interval telemetry; daily history can extend further.
+
+### Step 5: Local Development & Testing
+
+Run the development server using Vite+ (`vp`):
+
+```bash
+vp dev
+# or:
 bun run dev
 ```
 
-Run checks and tests:
+Run code checks, linter, type-checker, and tests:
 
 ```bash
-bun run check
-bun run test        # unit + e2e
-bun run test:unit   # just unit tests (vitest)
-bun run test:e2e    # playwright tests
+vp check
+vp test
 ```
 
-You can still use `npm`/`yarn`/`pnpm` if desired; Bun will read the same `package.json`.
+### Step 6: Build & Deploy to Cloudflare Workers
+
+#### Option A: Automatic Deploy on GitHub Push (Recommended)
+
+This repository includes [.github/workflows/deploy.yml](.github/workflows/deploy.yml), which runs `vp check`, `svelte-check`, unit tests, remote D1 migrations, and `wrangler deploy` automatically whenever you push to `main`:
+
+1. In the Cloudflare Dashboard (**My Profile -> API Tokens -> Create Token**), start from the **Edit Cloudflare Workers** template and ensure it includes:
+   - **Account -> Workers Scripts -> Edit**
+   - **Account -> D1 -> Edit**
+   - **Account -> Workers R2 Storage -> Edit**
+2. In your GitHub repo (**Settings -> Secrets and variables -> Actions**), add two repository secrets:
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+3. One-time runtime secrets (`BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `ENPHASE_API_KEY`, etc.) live safely in **Cloudflare Workers -> `compareenergy` -> Settings -> Variables and Secrets** (not in GitHub). Once set, every `git push origin main` validates, migrates D1, and deploys automatically.
+
+#### Option B: Manual Local Deploy
+
+```bash
+bun run build
+bun run deploy   # Applies pending remote D1 migrations and deploys the Worker
+```
+
+_(Optional)_ If migrating from an existing Supabase database:
+
+```bash
+bun run migrate:supabase -- --dry-run
+```
+
+---
+
+## 📄 License
+
+Distributed under the MIT License. See `LICENSE` for more information.

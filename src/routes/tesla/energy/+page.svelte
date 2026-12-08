@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { invalidateAll } from '$app/navigation';
 	import type { PageServerData } from './$types';
 
 	let { data }: { data: PageServerData } = $props();
@@ -6,17 +7,44 @@
 	let isSyncing = $state(false);
 	let syncError = $state<string | null>(null);
 	let progressLogs = $state<string[]>([]);
+	let syncAbortController: AbortController | null = null;
+	let syncStreamReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
-	// Auto-scroll logic could go here, but for simplicity we rely on native overflow-y-auto
+	$effect(() => {
+		return () => {
+			syncAbortController?.abort();
+			syncAbortController = null;
+			const reader = syncStreamReader;
+			syncStreamReader = null;
+			void reader?.cancel().catch(() => {});
+		};
+	});
+
+	function cancelSync() {
+		if (!syncAbortController) return;
+		syncAbortController.abort();
+		syncAbortController = null;
+		const reader = syncStreamReader;
+		syncStreamReader = null;
+		void reader?.cancel().catch(() => {});
+		isSyncing = false;
+		progressLogs = [...progressLogs, 'Sync stream cancelled by user.'];
+	}
 
 	async function runSync(type: 'latest' | 'all' | 'range', e?: Event) {
 		if (e) e.preventDefault();
+		if (isSyncing) return;
 
 		isSyncing = true;
 		syncError = null;
 		progressLogs = [];
+		const controller = new AbortController();
+		syncAbortController = controller;
+		let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+		let completedSuccessfully = false;
 
-		let start, end;
+		let start;
+		let end;
 		if (type === 'range' && e) {
 			const formData = new FormData(e.target as HTMLFormElement);
 			start = formData.get('start_date');
@@ -27,202 +55,274 @@
 			const res = await fetch('/api/tesla/sync', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ type, start, end })
+				body: JSON.stringify({ type, start, end }),
+				signal: controller.signal
 			});
 
-			if (!res.ok) throw new Error('Failed to start sync');
+			if (!res.ok) throw new Error(`Failed to start sync (${res.status})`);
 			if (!res.body) throw new Error('No response body returned');
 
-			const reader = res.body.getReader();
+			reader = res.body.getReader();
+			syncStreamReader = reader;
 			const decoder = new TextDecoder();
+			let buffer = '';
 
 			while (true) {
 				const { value, done } = await reader.read();
 				if (done) break;
+				if (syncAbortController !== controller || controller.signal.aborted) break;
 
-				const chunk = decoder.decode(value);
-				const lines = chunk.split('\n');
+				buffer += decoder.decode(value, { stream: true });
+				const lines = buffer.split('\n');
+				buffer = lines.pop() ?? '';
 
 				for (const line of lines) {
 					if (line.startsWith('data: ')) {
 						try {
 							const parsed = JSON.parse(line.substring(6));
-							progressLogs = [...progressLogs, parsed.message];
-						} catch (err) {
-							/* ignore parse errors for partial lines */
+							if (
+								typeof parsed?.message === 'string' &&
+								syncAbortController === controller &&
+								!controller.signal.aborted
+							) {
+								progressLogs = [...progressLogs, parsed.message];
+							}
+						} catch {
+							/* ignore malformed SSE lines */
 						}
 					}
 				}
 			}
-		} catch (err: any) {
-			syncError = err.message || 'An unknown error occurred.';
+
+			if (syncAbortController === controller && !controller.signal.aborted) {
+				buffer += decoder.decode();
+				for (const line of buffer.split('\n')) {
+					if (line.startsWith('data: ')) {
+						try {
+							const parsed = JSON.parse(line.substring(6));
+							if (
+								typeof parsed?.message === 'string' &&
+								syncAbortController === controller &&
+								!controller.signal.aborted
+							) {
+								progressLogs = [...progressLogs, parsed.message];
+							}
+						} catch {
+							/* ignore malformed trailing line */
+						}
+					}
+				}
+				completedSuccessfully = true;
+			}
+		} catch (err: unknown) {
+			if (syncAbortController === controller && !controller.signal.aborted) {
+				syncError = err instanceof Error ? err.message : 'An unknown error occurred.';
+			}
 		} finally {
-			isSyncing = false;
+			if (syncStreamReader === reader) {
+				syncStreamReader = null;
+			}
+			if (syncAbortController === controller) {
+				syncAbortController = null;
+				isSyncing = false;
+			}
+		}
+
+		if (completedSuccessfully && !controller.signal.aborted) {
+			await invalidateAll();
 		}
 	}
 </script>
 
-<main class="mx-auto max-w-4xl space-y-8 p-6">
-	<div class="flex items-center justify-between">
-		<h1 class="text-3xl font-bold text-gray-900">Compare Energy</h1>
-		<a href="/tesla/sites" class="text-sm font-medium text-blue-600 hover:text-blue-800"
-			>Manage Sites</a
-		>
-	</div>
+<svelte:head>
+	<title>Tesla Sync Console — CompareEnergy</title>
+</svelte:head>
 
-	<!-- Feedback Message -->
+<div class="gw-page-narrow">
+	<header class="gw-page-header">
+		<div>
+			<h1 class="gw-h1">Tesla Sync Console</h1>
+			<p class="gw-subtitle">
+				Stream 5-minute Powerwall energy intervals and backfill historical history into Cloudflare
+				D1.
+			</p>
+		</div>
+		<div class="flex flex-wrap items-center gap-2">
+			<a href="/tesla/sites" class="gw-btn gw-btn-secondary">Manage Sites</a>
+			<a href="/enphase/compare" class="gw-btn gw-btn-secondary">Enphase vs. Tesla</a>
+			<a href="/compare" class="gw-btn gw-btn-primary">4-Way Compare</a>
+		</div>
+	</header>
+
 	{#if syncError}
-		<div class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-700">
+		<div role="alert" class="gw-alert gw-alert-danger">
 			{syncError}
 		</div>
 	{/if}
 
-	<!-- Site List -->
-	<div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow">
-		<div class="border-b border-gray-200 px-6 py-5">
-			<h2 class="text-xl font-semibold text-gray-800">Your Energy Sites</h2>
-			<p class="mt-1 text-sm text-gray-500">
-				These are the sites currently configured to sync data into CompareEnergy.
-			</p>
+	<section class="gw-panel">
+		<div class="gw-panel-header">
+			<div>
+				<h2 class="gw-h2">Linked Energy Sites</h2>
+				<p class="text-xs text-[var(--color-ink-muted)]">
+					Powerwall sites actively syncing telemetry into CompareEnergy.
+				</p>
+			</div>
+			<span class="gw-badge gw-badge-battery">{data.userSites.length} Linked</span>
 		</div>
 
-		<ul class="divide-y divide-gray-200">
-			{#each data.userSites as site}
-				<li class="flex flex-col justify-between px-6 py-4 sm:flex-row sm:items-center">
-					<div>
-						<p class="text-lg font-medium text-gray-900">{site.site_name || 'Unnamed Site'}</p>
-						<p class="mt-1 font-mono text-sm text-gray-500">ID: {site.site_id}</p>
-						<p class="mt-1 text-sm text-gray-500">
-							Last Synced Record:
-							<span class="font-medium {site.last_sync ? 'text-gray-900' : 'text-yellow-600'}">
+		{#if data.userSites.length === 0}
+			<div class="gw-panel-body py-8 text-center">
+				<p class="text-sm text-[var(--color-ink-muted)]">No Tesla energy sites selected yet.</p>
+				<a href="/tesla/sites" class="gw-btn gw-btn-primary mt-4">Select Energy Sites</a>
+			</div>
+		{:else}
+			<ul class="divide-y divide-[var(--color-border)]">
+				{#each data.userSites as site (site.site_id)}
+					<li class="flex flex-col justify-between gap-2 px-5 py-4 sm:flex-row sm:items-center">
+						<div>
+							<div class="text-sm font-semibold text-[var(--color-ink)]">
+								{site.site_name || 'Unnamed Site'}
+							</div>
+							<div class="gw-mono mt-0.5 text-xs text-[var(--color-ink-faint)]">
+								ID {site.site_id}
+							</div>
+						</div>
+						<div class="text-xs text-[var(--color-ink-muted)] sm:text-right">
+							<span
+								class="block text-[11px] tracking-wider text-[var(--color-ink-faint)] uppercase"
+							>
+								Last Synced Record
+							</span>
+							<span
+								class="gw-mono font-semibold {site.last_sync
+									? 'text-[var(--color-ink)]'
+									: 'text-[var(--color-status-warn)]'}"
+							>
 								{site.last_sync
 									? new Date(String(site.last_sync)).toLocaleDateString()
 									: 'Never Synced'}
 							</span>
-						</p>
-					</div>
-				</li>
-			{:else}
-				<li class="px-6 py-8 text-center text-gray-500">
-					No energy sites selected. <a href="/tesla/sites" class="text-blue-600 hover:underline"
-						>Select one here</a
-					>.
-				</li>
-			{/each}
-		</ul>
-	</div>
-
-	{#if data.userSites.length > 0}
-		<!-- Sync Actions -->
-		<div class="grid grid-cols-1 gap-6 md:grid-cols-2">
-			<!-- Quick Sync Options Card -->
-			<div class="space-y-4 rounded-lg border border-gray-200 bg-white p-6 shadow">
-				<h3 class="text-lg font-semibold text-gray-800">Quick Sync</h3>
-
-				<form onsubmit={(e) => runSync('latest', e)} class="flex flex-col">
-					<p class="mb-3 text-sm text-gray-600">
-						Finds the newest date in the database and securely fetches up to today.
-					</p>
-					<button
-						type="submit"
-						disabled={isSyncing}
-						class="mt-auto rounded bg-blue-600 px-4 py-2 font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-					>
-						{isSyncing ? 'Syncing...' : 'Sync Latest Data'}
-					</button>
-				</form>
-
-				<hr class="border-gray-100" />
-
-				<form onsubmit={(e) => runSync('all', e)} class="flex flex-col">
-					<p class="mb-3 text-sm text-gray-600">
-						Recursively looks backwards through Tesla history to fetch all possible data.
-					</p>
-					<button
-						type="submit"
-						disabled={isSyncing}
-						class="mt-auto flex items-center justify-center gap-2 rounded bg-gray-800 px-4 py-2 font-medium text-white transition hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50"
-					>
-						<svg
-							xmlns="http://www.w3.org/2000/svg"
-							width="16"
-							height="16"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path
-								d="M21 3v5h-5"
-							/></svg
-						>
-						{isSyncing ? 'Fetching...' : 'Deep Sync All History'}
-					</button>
-				</form>
-			</div>
-
-			<!-- Custom Range Form Card -->
-			<div class="rounded-lg border border-gray-200 bg-white p-6 shadow">
-				<h3 class="mb-4 text-lg font-semibold text-gray-800">Sync Custom Range</h3>
-				<form onsubmit={(e) => runSync('range', e)} class="space-y-4">
-					<div>
-						<label for="start_date" class="mb-1 block text-sm font-medium text-gray-700"
-							>Start Date</label
-						>
-						<input
-							type="date"
-							id="start_date"
-							name="start_date"
-							required
-							disabled={isSyncing}
-							class="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-blue-500 focus:outline-none disabled:bg-gray-100"
-						/>
-					</div>
-					<div>
-						<label for="end_date" class="mb-1 block text-sm font-medium text-gray-700"
-							>End Date</label
-						>
-						<input
-							type="date"
-							id="end_date"
-							name="end_date"
-							required
-							disabled={isSyncing}
-							class="w-full rounded-md border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-blue-500 focus:outline-none disabled:bg-gray-100"
-						/>
-					</div>
-					<button
-						type="submit"
-						disabled={isSyncing}
-						class="mt-2 w-full rounded bg-blue-600 px-4 py-2 font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-					>
-						{isSyncing ? 'Fetching...' : 'Fetch Range'}
-					</button>
-				</form>
-			</div>
-		</div>
-	{/if}
-
-	<!-- Progress Terminal -->
-	{#if progressLogs.length > 0}
-		<div
-			class="mt-6 max-h-64 overflow-y-auto rounded-lg bg-gray-900 p-4 font-mono text-sm tracking-tight text-green-400 shadow-inner"
-		>
-			<h3
-				class="mb-3 flex items-center gap-2 border-b border-gray-700 pb-2 font-semibold text-white"
-			>
-				{#if isSyncing}
-					<span class="h-2 w-2 animate-pulse rounded-full bg-green-500"></span> Sync in Progress...
-				{:else}
-					<span class="h-2 w-2 rounded-full bg-gray-500"></span> Sync Finished
-				{/if}
-			</h3>
-			<ul class="space-y-1">
-				{#each progressLogs as log}
-					<li>> {log}</li>
+						</div>
+					</li>
 				{/each}
 			</ul>
-		</div>
+		{/if}
+	</section>
+
+	{#if data.userSites.length > 0}
+		<section class="grid grid-cols-1 gap-6 md:grid-cols-2">
+			<div class="gw-panel flex flex-col">
+				<div class="gw-panel-header">
+					<h2 class="gw-h2">Quick &amp; Deep Sync</h2>
+					<span class="gw-route-dot bg-[var(--color-route-battery)]" aria-hidden="true"></span>
+				</div>
+				<div class="gw-panel-body flex flex-1 flex-col justify-between gap-5">
+					<form onsubmit={(e) => runSync('latest', e)} class="space-y-3">
+						<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
+							Finds the newest stored interval date in D1 and fetches everything up to today.
+						</p>
+						<button type="submit" disabled={isSyncing} class="gw-btn gw-btn-primary w-full">
+							{isSyncing ? 'Syncing Telemetry...' : 'Sync Latest Data'}
+						</button>
+					</form>
+
+					<hr class="border-[var(--color-border)]" />
+
+					<form onsubmit={(e) => runSync('all', e)} class="space-y-3">
+						<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
+							Recursively walks backwards through Tesla Fleet history to backfill all available
+							intervals.
+						</p>
+						<button type="submit" disabled={isSyncing} class="gw-btn gw-btn-secondary w-full">
+							<svg
+								width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+							>
+								<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+								<path d="M21 3v5h-5" />
+							</svg>
+							<span>{isSyncing ? 'Fetching History...' : 'Deep Sync All History'}</span>
+						</button>
+					</form>
+				</div>
+			</div>
+
+			<div class="gw-panel">
+				<div class="gw-panel-header">
+					<h2 class="gw-h2">Sync Custom Window</h2>
+					<span class="gw-badge gw-badge-neutral">Date Range</span>
+				</div>
+				<div class="gw-panel-body">
+					<form onsubmit={(e) => runSync('range', e)} class="space-y-4">
+						<div>
+							<label for="start_date" class="gw-label">Start Date</label>
+							<input
+								type="date"
+								id="start_date"
+								name="start_date"
+								required
+								disabled={isSyncing}
+								class="gw-input"
+							/>
+						</div>
+						<div>
+							<label for="end_date" class="gw-label">End Date</label>
+							<input
+								type="date"
+								id="end_date"
+								name="end_date"
+								required
+								disabled={isSyncing}
+								class="gw-input"
+							/>
+						</div>
+						<button type="submit" disabled={isSyncing} class="gw-btn gw-btn-primary w-full">
+							{isSyncing ? 'Fetching Range...' : 'Fetch Date Range'}
+						</button>
+					</form>
+				</div>
+			</div>
+		</section>
 	{/if}
-</main>
+
+	{#if progressLogs.length > 0}
+		<section class="gw-panel" aria-live="polite">
+			<div class="gw-panel-header">
+				<div class="flex items-center gap-2">
+					<span
+						class="gw-route-dot {isSyncing
+							? 'animate-pulse bg-[var(--color-status-ok)]'
+							: 'bg-[var(--color-accent-text)]'}"
+						aria-hidden="true"
+					></span>
+					<h2 class="gw-h3">{isSyncing ? 'Sync Stream Active' : 'Sync Stream Complete'}</h2>
+				</div>
+				<div class="flex items-center gap-2">
+					<span class="gw-mono text-[11px] text-[var(--color-ink-faint)]">
+						{progressLogs.length} lines
+					</span>
+					{#if isSyncing}
+						<button type="button" onclick={cancelSync} class="gw-btn gw-btn-danger gw-btn-sm">
+							Cancel Sync
+						</button>
+					{/if}
+				</div>
+			</div>
+			<div class="max-h-64 overflow-y-auto bg-[#040810] p-4 font-mono text-xs text-[#34d399]">
+				<ul class="space-y-1">
+					{#each progressLogs as log, index (`${index}-${log}`)}
+						<li><span class="text-[#22d3ee]" aria-hidden="true">&gt;</span> {log}</li>
+					{/each}
+				</ul>
+			</div>
+		</section>
+	{/if}
+</div>

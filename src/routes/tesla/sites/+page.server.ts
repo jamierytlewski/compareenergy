@@ -1,73 +1,167 @@
-import { isJwtExpiringSoon } from '$lib/jwt';
-import { getProducts, refreshTeslaToken } from '$lib/tesla';
-import { drizzle } from 'drizzle-orm/d1';
-import { userEnergySitesTable } from '../../../db/schema';
+import { redirect, type Actions } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import type { Actions } from '@sveltejs/kit';
-import { redirect } from '@sveltejs/kit';
+import { sitesTable, userEnergySitesTable, usersTable } from '../../../db/schema';
+import { isJwtExpiringSoon } from '#lib/jwt.ts';
+import { getDb } from '#lib/server/db.ts';
+import { logError } from '#lib/server/log.ts';
+import {
+	getOrCreateDefaultSite,
+	getUserProviderConnection,
+	upsertProviderConnection
+} from '#lib/server/sites.ts';
+import { getProducts, refreshTeslaToken } from '#lib/tesla.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies }) => {
-	// CompareEnergy flow doesn't use UUID, just check for tokens directly
-	if (!cookies.get('access_token') || !cookies.get('refresh_token')) {
-		return { error: 'No access token found' };
+export const load: PageServerLoad = async ({ cookies, url, locals }) => {
+	const email = locals.user?.email;
+	const userId = locals.user?.id;
+	if (!email || !userId) {
+		redirect(303, '/login?redirect=/tesla/sites');
 	}
 
-	if (isJwtExpiringSoon(cookies.get('access_token')!)) {
-		// Just using an empty uuid instead of requiring it like Trmnl does
-		const token = await refreshTeslaToken(cookies.get('refresh_token')!, '');
-		cookies.set('access_token', token.access_token, { path: '/', httpOnly: true });
-		cookies.set('refresh_token', token.refresh_token, { path: '/', httpOnly: true });
+	let accessToken = cookies.get('access_token');
+	let refreshToken = cookies.get('refresh_token');
+
+	const db = getDb();
+	if (!accessToken || !refreshToken) {
+		const conn = await getUserProviderConnection(db, userId, 'tesla');
+		if (conn?.access_token && conn?.refresh_token) {
+			accessToken = conn.access_token;
+			refreshToken = conn.refresh_token;
+		} else {
+			const userRows = await db
+				.select()
+				.from(usersTable)
+				.where(eq(usersTable.email, email))
+				.limit(1);
+			if (userRows[0]) {
+				accessToken = userRows[0].access_token;
+				refreshToken = userRows[0].refresh_token;
+			}
+		}
 	}
 
-	const item = await getProducts(cookies.get('access_token')!);
-	console.log(item);
-	return { item };
+	if (!accessToken || !refreshToken) {
+		return {
+			error: 'No Tesla access token found. Connect your Tesla account first.',
+			item: null,
+			selectedSiteIds: [] as string[]
+		};
+	}
+
+	try {
+		if (isJwtExpiringSoon(accessToken)) {
+			const token = await refreshTeslaToken(refreshToken);
+			accessToken = token.access_token;
+			refreshToken = token.refresh_token;
+			const secure = url.protocol === 'https:';
+			cookies.set('access_token', token.access_token, {
+				path: '/',
+				httpOnly: true,
+				secure,
+				sameSite: 'lax'
+			});
+			cookies.set('refresh_token', token.refresh_token, {
+				path: '/',
+				httpOnly: true,
+				secure,
+				sameSite: 'lax'
+			});
+		}
+
+		const [item, existingSites] = await Promise.all([
+			getProducts(accessToken),
+			db
+				.select({ site_id: userEnergySitesTable.site_id })
+				.from(userEnergySitesTable)
+				.where(eq(userEnergySitesTable.user_email, email))
+		]);
+
+		return {
+			item,
+			selectedSiteIds: existingSites.map((s) => s.site_id),
+			error: null as string | null
+		};
+	} catch (err) {
+		logError('tesla_sites_load_failed', { userId }, err);
+		return {
+			error: 'Could not load Tesla products. Your Tesla session may have expired—try reconnecting.',
+			item: null,
+			selectedSiteIds: [] as string[]
+		};
+	}
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, platform }) => {
+	default: async ({ request, cookies, locals }) => {
+		const email = locals.user?.email;
+		const userId = locals.user?.id;
+		if (!email || !userId) {
+			return { success: false, error: 'Authentication required' };
+		}
+
 		const formData = await request.formData();
-		const email = cookies.get('email');
 		const energy_site_ids = formData.getAll('energy_site_ids') as string[];
 
-		console.log('formData sites', energy_site_ids, email);
-
-		if (!email) {
-			return { success: false, error: 'Missing user email in cookies' };
-		}
 		if (!energy_site_ids || energy_site_ids.length === 0) {
 			return { success: false, error: 'No energy sites selected' };
 		}
-		if (!platform?.env?.compare_energy) {
-			return { success: false, error: 'Database binding "compare_energy" is unavailable' };
-		}
 
-		const db = drizzle(platform.env.compare_energy);
+		const db = getDb();
 
 		try {
-			// Clear existing sites for this user
-			await db
-				.delete(userEnergySitesTable)
-				.where(eq(userEnergySitesTable.user_email, String(email)));
+			await db.delete(userEnergySitesTable).where(eq(userEnergySitesTable.user_email, email));
 
-			// Insert newly selected sites
 			const valuesToInsert = energy_site_ids.map((id) => {
-				const name = formData.get(`site_name_${id}`)?.toString();
+				const rawName = formData.get(`site_name_${id}`);
+				const name = typeof rawName === 'string' ? rawName.trim() : '';
 				return {
-					user_email: String(email),
+					user_email: email,
 					site_id: String(id),
-					site_name: name && name !== '' ? String(name) : 'Unnamed Site'
+					site_name: name || 'Unnamed Site'
 				};
 			});
 
 			await db.insert(userEnergySitesTable).values(valuesToInsert);
+
+			// Also keep provider_connections and default site in sync for primary Tesla site
+			const defaultSite = await getOrCreateDefaultSite(db, {
+				id: userId,
+				email,
+				name: locals.user?.name
+			});
+			const primarySiteId = String(energy_site_ids[0]);
+			await db
+				.update(sitesTable)
+				.set({
+					tesla_site_id: primarySiteId,
+					name: valuesToInsert[0]?.site_name || defaultSite.name,
+					updated_at: new Date().toISOString()
+				})
+				.where(eq(sitesTable.id, defaultSite.id));
+
+			let accessToken = cookies.get('access_token');
+			let refreshToken = cookies.get('refresh_token');
+			if (!accessToken || !refreshToken) {
+				const existingConn = await getUserProviderConnection(db, userId, 'tesla');
+				accessToken = existingConn?.access_token;
+				refreshToken = existingConn?.refresh_token ?? undefined;
+			}
+			if (accessToken && refreshToken) {
+				await upsertProviderConnection(db, {
+					userId,
+					siteId: defaultSite.id,
+					provider: 'tesla',
+					externalAccountId: primarySiteId,
+					accessToken,
+					refreshToken
+				});
+			}
 		} catch (error) {
-			console.error('Error updating Drizzle user sites:', error);
+			logError('tesla_sites_update_failed', { userId }, error);
 			return { success: false, error: 'Failed to update selected energy sites' };
 		}
 
-		// on success, redirect to energy data page to sync
 		redirect(303, `/tesla/energy`);
 	}
 };

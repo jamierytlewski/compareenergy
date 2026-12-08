@@ -1,48 +1,227 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
-	// Using Svelte 5 reactive primitives
-	let uuid = $state(null as string | null);
-	let authUrl = $state('');
+	let selectedViewMode = $derived(data.device?.view_mode ?? 'powerwall');
+	let instanceLabel = $derived(data.device?.instance_label ?? data.defaultInstanceLabel);
 
-	// Use $effect instead of onMount
-	$effect(() => {
-		// Get the UUID from query parameter
-		uuid = page.url.searchParams.get('uuid');
+	const uuid = $derived(page.url.searchParams.get('uuid') ?? data.device?.uuid ?? null);
+	const teslaAuthUrl = $derived(
+		uuid ? `/tesla/connect?trmnl_uuid=${encodeURIComponent(uuid)}` : '/tesla/connect'
+	);
+	const teslaListUrl = $derived(
+		uuid ? `${resolve('/tesla/list')}?uuid=${encodeURIComponent(uuid)}` : resolve('/tesla/list')
+	);
 
-		const redirectUrl = page.url.origin + '/redirect';
+	const recipeEndpoint = $derived(`${page.url.origin}/api/trmnl/data`);
 
-		// Base OAuth URL
-		const baseUrl = 'https://auth.tesla.com/oauth2/v3/authorize';
-		const params = new URLSearchParams({
-			response_type: 'code',
-			client_id: 'cf395bf9-6191-45b9-9145-a1c21943f2f5',
-			scope: 'openid user_data energy_device_data offline_access',
-			redirect_uri: redirectUrl,
-			state: uuid ?? '' // Pass the UUID as state
-		});
-
-		authUrl = `${baseUrl}?${params.toString()}`;
-	});
+	const viewModes = [
+		{
+			id: 'powerwall',
+			title: 'Classic Powerwall',
+			description: 'Solar produced, battery percentage, home load, and grid import/export.'
+		},
+		{
+			id: 'solar_compare',
+			title: 'Solar Compare: Tesla vs Enphase',
+			description: 'Compare Enphase microinverters against Tesla Powerwall CT measurements.'
+		},
+		{
+			id: 'savings',
+			title: 'Monthly Savings & Payback',
+			description: 'Cumulative solar savings, system payoff percentage, and break-even forecast.'
+		}
+	] as const;
 </script>
 
-<h1 class="mb-4 text-3xl">Pwrwll Energy App</h1>
-{#if uuid && !data.data?.access_token}
-	<div>
-		<a href={authUrl} class="inline-block rounded bg-red-700 p-4 px-4 py-2 font-bold text-white"
-			>Login with Tesla</a
-		>
-	</div>
-{:else if !data.data?.energy_site_id}
-	<p>No Energy Site ID Found</p>
-	<p>
-		<a href={resolve('/tesla/list')}> Add Energy </a>
-	</p>
-{:else}
-	<p>Data should be flowing in</p>
-{/if}
+<svelte:head>
+	<title>TRMNL E-Ink Display — CompareEnergy</title>
+</svelte:head>
+
+<div class="gw-page-narrow">
+	<header class="gw-page-header">
+		<div>
+			<h1 class="gw-h1">TRMNL E-Ink Display</h1>
+			<p class="gw-subtitle">
+				Configure your e-ink telemetry view mode, instance label, and connected Powerwall site.
+			</p>
+		</div>
+		<a href="/settings/integrations" class="gw-btn gw-btn-secondary">Back to Integrations</a>
+	</header>
+
+	{#if form?.error}
+		<div role="alert" class="gw-alert gw-alert-danger">{form.error}</div>
+	{/if}
+
+	{#if form?.message}
+		<div role="status" aria-live="polite" class="gw-alert gw-alert-ok">{form.message}</div>
+	{/if}
+
+	{#if data.requiresAuth}
+		<section class="gw-panel">
+			<div class="gw-panel-header">
+				<h2 class="gw-h2">Sign In Required</h2>
+				<span class="gw-badge gw-badge-warn">Auth</span>
+			</div>
+			<div class="gw-panel-body space-y-4">
+				<p class="text-sm text-[var(--color-ink-muted)]">
+					Sign in with your CompareEnergy account to claim and configure this TRMNL display.
+				</p>
+				<a href={data.loginUrl || resolve('/login')} class="gw-btn gw-btn-primary">
+					Sign In to Continue
+				</a>
+			</div>
+		</section>
+	{:else if !data.device}
+		<div class="gw-alert gw-alert-warn">
+			<div>
+				{#if uuid}
+					No TRMNL device found for UUID <code class="gw-mono">{uuid}</code>. Reinstall the
+					CompareEnergy plugin from your TRMNL dashboard to provision this device, or use the TRMNL
+					Recipe Polling API below.
+				{:else}
+					No TRMNL device UUID was provided in the URL. Open this page from your TRMNL plugin
+					settings (<code class="gw-mono">?uuid=...</code>) to configure a managed device, or use
+					the TRMNL Recipe Polling Endpoint below.
+				{/if}
+			</div>
+		</div>
+	{:else}
+		<section class="gw-panel">
+			<div class="gw-panel-header">
+				<h2 class="gw-h2">1. Tesla Powerwall Connection</h2>
+				<span class="gw-badge {data.device.energy_site_id ? 'gw-badge-battery' : 'gw-badge-warn'}">
+					{data.device.energy_site_id ? 'Streaming' : 'Pending'}
+				</span>
+			</div>
+			<div class="gw-panel-body">
+				{#if uuid && !data.device.hasTeslaToken}
+					{#if data.teslaClientId}
+						<a href={teslaAuthUrl} class="gw-btn gw-btn-primary">Connect Tesla Account</a>
+					{:else}
+						<div class="gw-alert gw-alert-warn text-xs">
+							Tesla OAuth Client ID (<code class="gw-mono">CLIENT_ID</code>) is not configured on
+							this server.
+						</div>
+					{/if}
+				{:else if !data.device.energy_site_id}
+					<p class="text-sm text-[var(--color-ink-muted)]">
+						Tesla connected, but no Energy Site ID is selected yet.
+					</p>
+					<a href={teslaListUrl} class="gw-btn gw-btn-primary mt-3"> Select Tesla Energy Site </a>
+				{:else}
+					<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+						<span class="font-medium text-[var(--color-status-ok)]">
+							Streaming from Tesla Site <code class="gw-mono">{data.device.energy_site_id}</code>
+						</span>
+						<a
+							href={teslaListUrl}
+							class="inline-flex min-h-9 items-center px-2 text-xs font-semibold text-[var(--color-accent-text)] hover:underline"
+						>
+							Change Site <span aria-hidden="true">&rarr;</span>
+						</a>
+					</div>
+				{/if}
+			</div>
+		</section>
+
+		<section class="gw-panel">
+			<div class="gw-panel-header">
+				<h2 class="gw-h2">2. Display View Mode &amp; Label</h2>
+			</div>
+			<div class="gw-panel-body">
+				<form
+					method="POST"
+					action={uuid ? `?/save_settings&uuid=${encodeURIComponent(uuid)}` : '?/save_settings'}
+					use:enhance={() => {
+						return async ({ update }) => {
+							await update({ reset: false });
+						};
+					}}
+					class="space-y-5"
+				>
+					<input type="hidden" name="uuid" value={uuid ?? ''} />
+
+					<fieldset class="grid grid-cols-1 gap-3">
+						<legend class="gw-label">Display View Mode</legend>
+						{#each viewModes as mode (mode.id)}
+							<label
+								class="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border p-4 transition {selectedViewMode ===
+								mode.id
+									? 'border-[var(--color-accent-text)] bg-[var(--color-accent-tint)]'
+									: 'border-[var(--color-border)] bg-[var(--color-surface-subtle)] hover:border-[var(--color-border-strong)]'}"
+							>
+								<input
+									type="radio"
+									name="view_mode"
+									value={mode.id}
+									checked={selectedViewMode === mode.id}
+									onchange={() => (selectedViewMode = mode.id)}
+									class="mt-1 h-4 w-4"
+								/>
+								<div>
+									<div class="text-sm font-semibold text-[var(--color-ink)]">{mode.title}</div>
+									<div class="mt-0.5 text-xs text-[var(--color-ink-muted)]">
+										{mode.description}
+									</div>
+								</div>
+							</label>
+						{/each}
+					</fieldset>
+
+					<div>
+						<label for="instance_label" class="gw-label">Title Bar Instance Label</label>
+						<input
+							id="instance_label"
+							name="instance_label"
+							type="text"
+							value={instanceLabel}
+							oninput={(e) => (instanceLabel = e.currentTarget.value)}
+							placeholder={data.defaultInstanceLabel}
+							aria-describedby="instance-label-help"
+							class="gw-input text-sm"
+						/>
+						<p id="instance-label-help" class="mt-1 text-xs text-[var(--color-ink-faint)]">
+							Displayed on the bottom-right footer of your TRMNL e-ink display.
+						</p>
+					</div>
+
+					<button type="submit" class="gw-btn gw-btn-primary">Save Display Settings</button>
+				</form>
+			</div>
+		</section>
+	{/if}
+
+	<section class="gw-panel">
+		<div class="gw-panel-header">
+			<h2 class="gw-h2">TRMNL Recipe Polling Endpoint</h2>
+			<span class="gw-badge gw-badge-grid">Self-Hosted Strategy</span>
+		</div>
+		<div class="gw-panel-body space-y-3">
+			<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
+				Point a TRMNL Private Plugin or Recipe Polling URL at your CompareEnergy instance and
+				authenticate with a <code class="gw-mono">ce_...</code> Bearer token generated in Integrations:
+			</p>
+			<div
+				class="space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3 font-mono text-xs text-[var(--color-ink)]"
+			>
+				<div>
+					<span class="text-[var(--color-accent-text)]">GET</span>
+					{recipeEndpoint}?range=7d
+				</div>
+				<div>
+					<span class="text-[var(--color-accent-text)]">Authorization:</span> Bearer ce_&lt;your_api_token&gt;
+				</div>
+			</div>
+			<div>
+				<a href={resolve('/settings/integrations')} class="gw-btn gw-btn-secondary gw-btn-sm">
+					Generate API Token in Integrations
+				</a>
+			</div>
+		</div>
+	</section>
+</div>

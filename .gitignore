@@ -18,6 +18,12 @@ Thumbs.db
 .env.*
 !.env.example
 !.env.test
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# Local design tooling
+.impeccable/
 
 # Vite
 vite.config.js.timestamp-*

@@ -1,4 +1,4 @@
-CREATE TABLE `tesla_energy_table` (
+CREATE TABLE IF NOT EXISTS `tesla_energy_table` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`site_id` text NOT NULL,
 	`timestamp` text NOT NULL,
@@ -20,19 +20,19 @@ CREATE TABLE `tesla_energy_table` (
 	`consumer_energy_imported_from_generator` real
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `site_timestamp_unique` ON `tesla_energy_table` (`site_id`,`timestamp`);--> statement-breakpoint
-CREATE TABLE `user_energy_sites` (
+CREATE UNIQUE INDEX IF NOT EXISTS `site_timestamp_unique` ON `tesla_energy_table` (`site_id`,`timestamp`);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `user_energy_sites` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`user_email` text NOT NULL,
 	`site_id` text NOT NULL,
 	`site_name` text
 );
 --> statement-breakpoint
-CREATE TABLE `users_table` (
+CREATE TABLE IF NOT EXISTS `users_table` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`email` text NOT NULL,
 	`refresh_token` text NOT NULL,
 	`access_token` text NOT NULL
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX `users_table_email_unique` ON `users_table` (`email`);
+CREATE UNIQUE INDEX IF NOT EXISTS `users_table_email_unique` ON `users_table` (`email`);

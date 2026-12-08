@@ -6,10 +6,14 @@
 	"engines": {
 		"bun": ">=1.1.0"
 	},
+	"imports": {
+		"#lib": "./src/lib/index.ts",
+		"#lib/*": "./src/lib/*"
+	},
 	"scripts": {
 		"dev": "vp dev",
-		"build": "vp build",
-		"preview": "bun run build && wrangler pages dev",
+		"build": "vp build && bun scripts/attach-cron.ts",
+		"preview": "bun run build && wrangler dev",
 		"prepare": "vp config && svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --watch",
@@ -25,33 +29,74 @@
 		"d1:migrate": "wrangler d1 migrations apply compare_energy --remote",
 		"d1:migrate:local": "wrangler d1 migrations apply compare_energy --local",
 		"d1:list": "wrangler d1 migrations list compare_energy --remote",
-		"deploy": "bun run build && wrangler pages deploy",
-		"cf-typegen": "wrangler types src/worker-configuration.d.ts"
+		"deploy": "wrangler d1 migrations apply compare_energy --remote && wrangler deploy",
+		"cf-typegen": "wrangler types src/worker-configuration.d.ts",
+		"migrate:supabase": "bun run scripts/migrate-supabase-to-d1.ts",
+		"tui": "bun run tui/index.ts"
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.63.0",
-		"@sveltejs/adapter-cloudflare": "^7.2.9",
-		"@sveltejs/kit": "^2.70.3",
-		"@sveltejs/vite-plugin-svelte": "^7.3.0",
+		"@playwright/test": "^1.65.2",
+		"@sveltejs/adapter-cloudflare": "^9.1.0",
+		"@sveltejs/kit": "^3.5.1",
+		"@sveltejs/mcp": "^0.1.31",
+		"@sveltejs/vite-devtools-svelte": "^0.11.1",
+		"@sveltejs/vite-plugin-svelte": "^7.3.3",
+		"@types/better-sqlite3": "^9.6.0",
 		"@typescript/native": "npm:typescript@^7.0.2",
-		"autoprefixer": "^10.5.5",
-		"drizzle-kit": "^0.31.10",
-		"svelte": "^5.57.0",
-		"svelte-check": "^4.7.6",
-		"tailwindcss": "^4.3.3",
-		"typescript": "~6.0.3",
-		"vite": "npm:@voidzero-dev/vite-plus-core@0.3.1",
-		"wrangler": "^4.130.0",
-		"vite-plus": "0.3.1"
+		"autoprefixer": "^10.7.1",
+		"better-sqlite3": "^13.2.0",
+		"drizzle-kit": "^0.31.11",
+		"svelte": "^5.60.2",
+		"svelte-check": "^4.7.9",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^6.0.3",
+		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+		"vite-plus": "^1.9.0",
+		"wrangler": "^4.171.1"
 	},
 	"dependencies": {
-		"@supabase/supabase-js": "^2.116.0",
-		"@tailwindcss/vite": "^4.3.3",
-		"better-sqlite3": "^13.0.3",
-		"drizzle-orm": "^0.45.2"
+		"@google/genai": "^3.7.0",
+		"@tailwindcss/vite": "^4.3.5",
+		"better-auth": "^1.7.30",
+		"drizzle-orm": "^0.45.4",
+		"unpdf": "^3.0.0"
 	},
-	"packageManager": "bun@1.2.3",
+	"packageManager": "bun@1.4.2",
 	"overrides": {
-		"vite": "npm:@voidzero-dev/vite-plus-core@0.3.1"
+		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
+	},
+	"cloudflare": {
+		"bindings": {
+			"BETTER_AUTH_SECRET": {
+				"description": "Required random secret for Better Auth session signing (generate with `openssl rand -hex 32`)."
+			},
+			"CRON_SECRET": {
+				"description": "Required shared secret protecting /api/cron/* sync endpoints (generate with `openssl rand -hex 32`)."
+			},
+			"ALLOWED_EMAILS": {
+				"description": "Recommended comma-separated list of authorized household email addresses allowed to sign in."
+			},
+			"BETTER_AUTH_URL": {
+				"description": "Public origin of your deployed Worker (e.g. https://compareenergy.<subdomain>.workers.dev). Update after first deploy if needed."
+			},
+			"TRUSTED_ORIGINS": {
+				"description": "Comma-separated trusted origins matching BETTER_AUTH_URL (e.g. https://compareenergy.<subdomain>.workers.dev)."
+			},
+			"GOOGLE_CLIENT_ID": {
+				"description": "Google OAuth Client ID (callback URL: <BETTER_AUTH_URL>/api/auth/callback/google)."
+			},
+			"GOOGLE_CLIENT_SECRET": {
+				"description": "Google OAuth Client Secret."
+			},
+			"GITHUB_CLIENT_ID": {
+				"description": "GitHub OAuth App Client ID (callback URL: <BETTER_AUTH_URL>/api/auth/callback/github)."
+			},
+			"GITHUB_CLIENT_SECRET": {
+				"description": "GitHub OAuth App Client Secret."
+			},
+			"GEMINI_API_KEY": {
+				"description": "Optional Google Gemini API key for NLP and bill parsing fallback; Cloudflare Workers AI (env.AI) works automatically without it."
+			}
+		}
 	}
 }

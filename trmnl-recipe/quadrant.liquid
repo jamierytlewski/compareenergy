@@ -1,0 +1,85 @@
+{% assign mode = trmnl.plugin_settings.custom_fields_values.view_mode | default: "four_way" %}
+
+<div class="layout layout--col layout--stretch-cross gap--small">
+  {% if mode == "solar_compare" %}
+    <div class="flex flex--row flex--stretch-y gap--small w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">ENPHASE</span>
+        <span class="value value--small value--tnums">{{ solar_compare.today_enphase_kwh | round: 1 }} kWh</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">TESLA CT</span>
+        <span class="value value--small value--tnums">{{ solar_compare.today_tesla_kwh | round: 1 }} kWh</span>
+      </div>
+    </div>
+    <div class="divider--h"></div>
+    <div class="flex flex--row flex--stretch-y gap--small w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">{{ range | upcase }} ENP</span>
+        <span class="value value--small value--tnums">{{ solar_compare.range_enphase_kwh | round: 1 }} kWh</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">VARIANCE</span>
+        <span class="value value--small value--tnums">{% if solar_compare.variance_pct > 0 %}+{% endif %}{{ solar_compare.variance_pct | round: 1 }}%</span>
+      </div>
+    </div>
+  {% elsif mode == "savings" %}
+    {% assign paid_pct = savings.percent_paid_off | at_least: 0 | at_most: 100 %}
+    <div class="flex flex--row flex--stretch-y gap--small w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">TOTAL SAVED</span>
+        <span class="value value--small value--tnums">${{ savings.total_saved | round: 0 }}</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">PAID OFF</span>
+        <span class="value value--small value--tnums">{{ paid_pct | round: 1 }}%</span>
+        <div class="progress-bar progress-bar--xsmall w--full"><div class="track"><div class="fill" style="width: {{ paid_pct | round: 1 }}%"></div></div></div>
+      </div>
+    </div>
+    <div class="divider--h"></div>
+    <div class="flex flex--row flex--stretch-y gap--small w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">MONTHLY AVG</span>
+        <span class="value value--small value--tnums">${{ savings.average_monthly_savings | round: 0 }}/mo</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">BREAK-EVEN</span>
+        <span class="value value--xsmall value--tnums">{{ savings.estimated_break_even_date }}</span>
+      </div>
+    </div>
+  {% else %}
+    {% assign batt_pct = powerwall.battery_pct | default: 0 | at_least: 0 | at_most: 100 %}
+    <div class="flex flex--row flex--stretch-y gap--small w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">PRODUCED</span>
+        <span class="value value--small value--tnums">{{ powerwall.solar_produced_kwh | round: 1 }} kWh</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">{% if powerwall.battery_pct != nil %}BATTERY{% else %}HVAC SHARE{% endif %}</span>
+        <span class="value value--small value--tnums">{% if powerwall.battery_pct != nil %}{{ batt_pct | round: 1 }}%{% else %}{{ hvac.hvac_share_pct | round: 0 }}%{% endif %}</span>
+        {% if powerwall.battery_pct != nil %}
+          <div class="progress-bar progress-bar--xsmall w--full"><div class="track"><div class="fill" style="width: {{ batt_pct | round: 1 }}%"></div></div></div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="divider--h"></div>
+    <div class="flex flex--row flex--stretch-y gap--small w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">USED</span>
+        <span class="value value--small value--tnums">{{ powerwall.energy_used_kwh | round: 1 }} kWh</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between" style="flex: 1">
+        <span class="label label--small">IN / OUT</span>
+        <span class="value value--xsmall value--tnums">{{ powerwall.grid_imported_kwh | round: 1 }} / {{ powerwall.grid_exported_kwh | round: 1 }}</span>
+      </div>
+    </div>
+  {% endif %}
+</div>
+
+{% render "ce_title_bar", title: "CompareEnergy", site_name: site_name, trmnl: trmnl %}

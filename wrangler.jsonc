@@ -1,17 +1,50 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
-	"name": "trmnl",
-	"pages_build_output_dir": ".svelte-kit/cloudflare",
-	"compatibility_date": "2026-09-09",
+	"name": "compareenergy",
+	"compatibility_date": "2026-12-07",
 	"compatibility_flags": ["nodejs_compat"],
-
+	"routes": [
+		{
+			"pattern": "energy.rytlew.ski",
+			"custom_domain": true
+		}
+	],
+	"observability": {
+		"enabled": true,
+		"logs": {
+			"enabled": true,
+			"head_sampling_rate": 1
+		},
+		"traces": {
+			"enabled": true,
+			"head_sampling_rate": 0.1
+		}
+	},
+	"triggers": {
+		"crons": ["15 * * * *"]
+	},
+	"vars": {
+		"AUDIENCE": "https://fleet-api.prd.na.vn.cloud.tesla.com",
+		"TESLA_TOKEN_URL": "https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token",
+		"ENPHASE_BASE_URL": "https://api.enphaseenergy.com",
+		"UTILITY_API_BASE_URL": "https://utilityapi.com/api/v2/"
+	},
 	"d1_databases": [
 		{
 			"binding": "compare_energy",
 			"database_name": "compare_energy",
 			"database_id": "2c887aaf-0a01-4ad7-a429-1fdee9f9d948",
-			"remote": true,
 			"migrations_dir": "drizzle/migrations"
 		}
-	]
+	],
+	"r2_buckets": [
+		{
+			"binding": "BILLS_BUCKET",
+			"bucket_name": "compare-energy-bills",
+			"remote": true
+		}
+	],
+	"ai": {
+		"binding": "AI"
+	}
 }

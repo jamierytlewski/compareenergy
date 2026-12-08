@@ -1,66 +1,110 @@
-import { isJwtExpiringSoon } from '$lib/jwt';
-import { getProducts, refreshTeslaToken } from '$lib/tesla';
-import { supabase } from '$lib/supabaseClient';
-import type { Actions } from '@sveltejs/kit';
-import { redirect } from '@sveltejs/kit';
+import { fail, redirect, type Actions } from '@sveltejs/kit';
+import { and, eq } from 'drizzle-orm';
+import { trmnlDevicesTable } from '../../../db/schema';
+import { isJwtExpiringSoon } from '#lib/jwt.ts';
+import { getDb } from '#lib/server/db.ts';
+import { logError } from '#lib/server/log.ts';
+import { getProducts, refreshTeslaToken } from '#lib/tesla.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies }) => {
-	const uuid = cookies.get('uuid');
+export const load: PageServerLoad = async ({ cookies, url, locals }) => {
+	const userId = locals.user?.id;
+	if (!userId) {
+		throw redirect(303, `/login?redirect=${encodeURIComponent(url.pathname + url.search)}`);
+	}
+
+	const uuid = url.searchParams.get('uuid')?.trim() || cookies.get('uuid')?.trim();
 	if (!uuid) {
-		console.log('UUID not found in cookies');
-		return { error: 'UUID is required' }; // Or handle as appropriate
-	}
-	if (!cookies.get('access_token') || !cookies.get('refresh_token')) {
-		return { error: 'No access token found' };
+		return { error: 'UUID is required' };
 	}
 
-	if (isJwtExpiringSoon(cookies.get('access_token')!)) {
-		const token = await refreshTeslaToken(cookies.get('refresh_token')!, uuid);
-		cookies.set('access_token', token.access_token, { path: '/', httpOnly: true });
-		cookies.set('refresh_token', token.refresh_token, { path: '/', httpOnly: true });
+	const db = getDb();
+	const rows = await db
+		.select()
+		.from(trmnlDevicesTable)
+		.where(and(eq(trmnlDevicesTable.uuid, uuid), eq(trmnlDevicesTable.user_id, userId)))
+		.limit(1);
+
+	if (rows.length === 0) {
+		return { error: 'TRMNL device not found or not owned by current user' };
 	}
 
-	const item = await getProducts(cookies.get('access_token')!);
-	console.log(item);
-	return { item };
+	let accessToken = rows[0].access_token || cookies.get('access_token');
+	let refreshToken = rows[0].refresh_token || cookies.get('refresh_token');
+
+	if (!accessToken || !refreshToken) {
+		return { error: 'No Tesla access token found for this device' };
+	}
+
+	try {
+		if (isJwtExpiringSoon(accessToken)) {
+			const token = await refreshTeslaToken(refreshToken, uuid);
+			accessToken = token.access_token;
+			refreshToken = token.refresh_token || refreshToken;
+			const secure = url.protocol === 'https:';
+			cookies.set('access_token', accessToken, {
+				path: '/',
+				httpOnly: true,
+				secure,
+				sameSite: 'lax'
+			});
+			cookies.set('refresh_token', refreshToken, {
+				path: '/',
+				httpOnly: true,
+				secure,
+				sameSite: 'lax'
+			});
+		}
+
+		const item = await getProducts(accessToken);
+		return { item, uuid };
+	} catch (err) {
+		logError('tesla_products_load_failed', { uuid }, err);
+		return {
+			error: 'Could not load Tesla products. Your Tesla session may have expired—try reconnecting.',
+			uuid
+		};
+	}
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies }) => {
+	default: async ({ request, cookies, url, locals }) => {
+		const userId = locals.user?.id;
+		if (!userId) {
+			return fail(401, { success: false, error: 'Authentication required' });
+		}
+
 		const formData = await request.formData();
-
-		const uuid = cookies.get('uuid');
-		const energy_site_id = formData.get('energy_site_id') as string;
-
-		console.log('formData', formData, uuid, energy_site_id);
+		const uuidFromForm = formData.get('uuid');
+		const uuid =
+			(typeof uuidFromForm === 'string' ? uuidFromForm.trim() : '') ||
+			url.searchParams.get('uuid')?.trim() ||
+			cookies.get('uuid')?.trim();
+		const rawSiteId = formData.get('energy_site_id');
+		const energy_site_id = typeof rawSiteId === 'string' ? rawSiteId.trim() : '';
 
 		if (!uuid) {
-			return { success: false, error: 'Missing uuid' };
+			return fail(400, { success: false, error: 'Missing uuid' });
 		}
 		if (!energy_site_id) {
-			return { success: false, error: 'Missing energy_site_id' };
+			return fail(400, { success: false, error: 'Missing energy_site_id' });
 		}
 
-		console.log('I made it here: uuid', energy_site_id, uuid);
+		const db = getDb();
+		const updated = await db
+			.update(trmnlDevicesTable)
+			.set({
+				energy_site_id,
+				site_id: energy_site_id,
+				updated_at: new Date().toISOString()
+			})
+			.where(and(eq(trmnlDevicesTable.uuid, uuid), eq(trmnlDevicesTable.user_id, userId)))
+			.returning();
 
-		const { error, data } = await supabase
-			.from('Trmnl')
-			.update({ energy_site_id })
-			.eq('uuid', uuid)
-			.select();
-
-		if (error) {
-			console.error('Error updating Supabase:', error);
-			return { success: false, error: 'Failed to update energy site ID' };
+		if (updated.length === 0) {
+			return fail(404, { success: false, error: 'No matching owned TRMNL device found' });
 		}
 
-		if (!data || (Array.isArray(data) && data.length === 0)) {
-			console.warn('No rows matched your .eq(), so nothing was updated.');
-			return { success: false, error: 'No matching Trmnl row found' };
-		}
-
-		// on success, redirect to settings page
-		redirect(303, `/trmnl/settings?uuid=${uuid}`);
+		throw redirect(303, `/trmnl/settings?uuid=${encodeURIComponent(uuid)}`);
 	}
 };

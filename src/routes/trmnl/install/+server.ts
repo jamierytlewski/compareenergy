@@ -1,64 +1,93 @@
+import { env } from 'cloudflare:workers';
+import { trmnlDevicesTable } from '../../../db/schema';
+import { getDb } from '#lib/server/db.ts';
 import type { RequestHandler } from './$types';
-import { supabase } from '$lib/supabaseClient';
-import { TRMNL_CLIENT_ID, TRMNL_CLIENT_SECRET } from '$env/static/private';
+
+function isAllowedTrmnlHost(hostname: string): boolean {
+	return (
+		hostname === 'usetrmnl.com' ||
+		hostname.endsWith('.usetrmnl.com') ||
+		hostname === 'trmnl.com' ||
+		hostname.endsWith('.trmnl.com')
+	);
+}
 
 export const GET: RequestHandler = async ({ url }) => {
-	console.log('url', url);
+	const installationCallbackUrl = url.searchParams.get('installation_callback_url');
 
-	const installation_callback_url = url.searchParams.get('installation_callback_url');
+	const code = url.searchParams.get('code')?.trim();
 
-	const body = {
-		code: url.searchParams.get('code'),
-		client_id: TRMNL_CLIENT_ID,
-		client_secret: TRMNL_CLIENT_SECRET,
-		grant_type: 'authorization_code'
-	};
+	if (code) {
+		const body = {
+			code,
+			client_id: env.TRMNL_CLIENT_ID,
+			client_secret: env.TRMNL_CLIENT_SECRET,
+			grant_type: 'authorization_code'
+		};
 
-	// make a POST request to the server
-	const response = await fetch('https://usetrmnl.com/oauth/token', {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json'
-		},
-		body: JSON.stringify(body)
-	});
-	const data = (await response.json()) as { access_token?: string };
-	console.log('Token data from usetrmnl.com:', data); // Log the full response for debugging
+		const response = await fetch('https://usetrmnl.com/oauth/token', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify(body)
+		});
 
-	const trmnlAccessToken = data.access_token; // Token from usetrmnl.com
-
-	if (trmnlAccessToken) {
-		console.log(`Attempting to upsert trmnl_access_token for user_id: ${trmnlAccessToken}`);
-		const { data: supabaseData, error: supabaseError } = await supabase
-			.from('Trmnl')
-			.insert({
-				trmnl_access_token: trmnlAccessToken
-				// If this is an insert and other columns in 'Trmnl' are NOT NULL without defaults,
-				// you may need to provide them here or ensure your DB schema handles defaults.
-			})
-			.select(); // Optional: to get back the inserted/updated row(s)
-
-		if (supabaseError) {
-			console.error('Supabase upsert error:', supabaseError);
-			// Consider how to handle this error. For now, it logs and proceeds to redirect.
-			// You might want to redirect to an error page or return a specific error response.
+		if (!response.ok) {
+			const errBody = await response.text();
+			console.error(
+				JSON.stringify({
+					event: 'trmnl_install_token_exchange_failed',
+					status: response.status,
+					body: errBody.slice(0, 300)
+				})
+			);
 		} else {
-			console.log('Supabase upsert successful:', supabaseData);
+			const data = (await response.json()) as { access_token?: string };
+			const trmnlAccessToken = data.access_token;
+
+			if (trmnlAccessToken) {
+				const db = getDb();
+				const nowIso = new Date().toISOString();
+				await db
+					.insert(trmnlDevicesTable)
+					.values({
+						trmnl_access_token: trmnlAccessToken,
+						view_mode: 'powerwall',
+						instance_label: url.hostname,
+						created_at: nowIso,
+						updated_at: nowIso
+					})
+					.onConflictDoUpdate({
+						target: trmnlDevicesTable.trmnl_access_token,
+						set: {
+							updated_at: nowIso
+						}
+					});
+			} else {
+				console.warn(JSON.stringify({ event: 'trmnl_install_missing_access_token' }));
+			}
 		}
 	} else {
-		console.warn(
-			'Missing trmnlAccessToken or userIdentifier from usetrmnl.com response. Supabase not updated.',
-			{ trmnlAccessTokenProvided: !!trmnlAccessToken }
-		);
-		// Consider redirecting to an error page if these are missing.
+		console.warn(JSON.stringify({ event: 'trmnl_install_missing_code' }));
 	}
 
-	console.log('Installation callback URL:', installation_callback_url);
+	let safeRedirectUrl = 'https://usetrmnl.com';
+	if (installationCallbackUrl) {
+		try {
+			const parsed = new URL(installationCallbackUrl);
+			if (parsed.protocol === 'https:' && isAllowedTrmnlHost(parsed.hostname)) {
+				safeRedirectUrl = installationCallbackUrl;
+			}
+		} catch {
+			// fallback to safe url
+		}
+	}
 
 	return new Response(null, {
 		status: 302,
 		headers: {
-			Location: installation_callback_url ?? '/' // Provide a fallback location
+			Location: safeRedirectUrl
 		}
 	});
 };

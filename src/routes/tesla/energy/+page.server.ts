@@ -1,25 +1,22 @@
-import type { PageServerLoad } from './$types';
-import { drizzle } from 'drizzle-orm/d1';
-import { energyTable, userEnergySitesTable } from '../../../db/schema';
+import { redirect } from '@sveltejs/kit';
 import { eq, sql } from 'drizzle-orm';
+import { energyTable, userEnergySitesTable } from '../../../db/schema';
+import { getDb } from '#lib/server/db.ts';
+import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, platform }) => {
-	const access_token = cookies.get('access_token');
-	const email = cookies.get('email');
-
-	if (!access_token || !email || !platform?.env.compare_energy) {
-		return { userSites: [], error: 'Missing credentials or platform DB' };
+export const load: PageServerLoad = async ({ locals }) => {
+	const email = locals.user?.email;
+	if (!email) {
+		redirect(303, '/login?redirect=/tesla/energy');
 	}
 
-	const db = drizzle(platform.env.compare_energy);
+	const db = getDb();
 
-	// Fetch the user's selected energy sites
 	const userSites = await db
 		.select()
 		.from(userEnergySitesTable)
 		.where(eq(userEnergySitesTable.user_email, email));
 
-	// Get the last sync date for each site for UI display
 	const siteSyncInfo = await Promise.all(
 		userSites.map(async (site) => {
 			const result = await db

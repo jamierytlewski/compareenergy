@@ -1,35 +1,43 @@
 <script lang="ts">
-	import { page } from '$app/state';
-
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	// Using Svelte 5 reactive primitives
-	let authUrl = $state('');
-
-	// Use $effect instead of onMount
-	$effect(() => {
-		// Get the UUID from query parameter
-
-		const redirectUrl = page.url.origin + '/redirect';
-
-		// Base OAuth URL
-		const baseUrl = 'https://auth.tesla.com/oauth2/v3/authorize';
-		const params = new URLSearchParams({
-			response_type: 'code',
-			client_id: 'cf395bf9-6191-45b9-9145-a1c21943f2f5',
-			scope: 'openid user_data energy_device_data offline_access',
-			redirect_uri: redirectUrl
-		});
-
-		authUrl = `${baseUrl}?${params.toString()}`;
-	});
 </script>
 
-<h1 class="text-3xl">Tesla Save Data</h1>
-<div>
-	<a href={authUrl} class="inline-block rounded bg-red-700 p-4 px-4 py-2 font-bold text-white"
-		>Login with Tesla</a
-	>
+<svelte:head>
+	<title>Connect Tesla Energy — CompareEnergy</title>
+</svelte:head>
+
+<div class="gw-page-narrow">
+	<header class="gw-page-header">
+		<div>
+			<h1 class="gw-h1">Connect Tesla Energy</h1>
+			<p class="gw-subtitle">
+				Authorize CompareEnergy to read your Tesla Powerwall solar, battery, grid, and home load
+				intervals.
+			</p>
+		</div>
+		<a href="/settings/integrations" class="gw-btn gw-btn-secondary">Back to Integrations</a>
+	</header>
+
+	<section class="gw-panel">
+		<div class="gw-panel-header">
+			<h2 class="gw-h2">Tesla Fleet API OAuth</h2>
+			<span class="gw-badge gw-badge-battery">Energy Telemetry</span>
+		</div>
+		<div class="gw-panel-body space-y-4">
+			{#if data.teslaClientId}
+				<p class="text-sm text-[var(--color-ink-muted)]">
+					You will be redirected to Tesla to grant read access to your Powerwall energy site data
+					and offline refresh tokens.
+				</p>
+				<a href="/tesla/connect" class="gw-btn gw-btn-primary">Connect with Tesla</a>
+			{:else}
+				<div class="gw-alert gw-alert-warn">
+					Tesla OAuth Client ID (<code class="gw-mono">CLIENT_ID</code>) is not configured on this
+					server.
+				</div>
+			{/if}
+		</div>
+	</section>
 </div>

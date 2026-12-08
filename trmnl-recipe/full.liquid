@@ -1,0 +1,226 @@
+{% assign mode = trmnl.plugin_settings.custom_fields_values.view_mode | default: "four_way" %}
+
+<div class="layout layout--col layout--stretch-cross gap--medium">
+  {% if mode == "solar_compare" %}
+    {% assign abs_var = solar_compare.variance_pct | abs %}
+    <div class="flex flex--row flex--stretch-y gap--large w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between gap--small" style="flex: 1">
+        <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
+          <div class="flex flex--row flex--left flex--center-y gap--xsmall">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg>
+            <span class="label">ENPHASE TODAY</span>
+          </div>
+          <span class="label label--small label--outline">MICROINVERTERS</span>
+        </div>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--xlarge value--tnums">{{ solar_compare.today_enphase_kwh | round: 1 }}</span>
+          <span class="label label--large" style="padding-bottom: 4px">kWh</span>
+        </div>
+        <span class="label label--small">AC production meter</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between gap--small" style="flex: 1">
+        <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
+          <div class="flex flex--row flex--left flex--center-y gap--xsmall">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M8 3v18" /><path d="M16 3v18" /><path d="M3 8h5" /><path d="M3 16h5" /><path d="M16 12h5" /><path d="M12 3v18" /></svg>
+            <span class="label">TESLA TODAY</span>
+          </div>
+          <span class="label label--small label--outline">POWERWALL CT</span>
+        </div>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--xlarge value--tnums">{{ solar_compare.today_tesla_kwh | round: 1 }}</span>
+          <span class="label label--large" style="padding-bottom: 4px">kWh</span>
+        </div>
+        <span class="label label--small">Inverter CT telemetry</span>
+      </div>
+    </div>
+    <div class="divider--h"></div>
+    <div class="flex flex--row flex--stretch-y gap--medium w--full">
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <span class="label label--small">{{ range | upcase }} ENPHASE</span>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--large value--tnums">{{ solar_compare.range_enphase_kwh | round: 1 }}</span>
+          <span class="label" style="padding-bottom: 4px">kWh</span>
+        </div>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <span class="label label--small">{{ range | upcase }} TESLA</span>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--large value--tnums">{{ solar_compare.range_tesla_kwh | round: 1 }}</span>
+          <span class="label" style="padding-bottom: 4px">kWh</span>
+        </div>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
+          <span class="label label--small">{{ range | upcase }} VARIANCE</span>
+          <span class="label label--small {% if abs_var >= 5 %}label--inverted{% else %}label--outline{% endif %}">{{ solar_compare.delta_kwh | round: 1 }} kWh</span>
+        </div>
+        <span class="value value--large value--tnums">{% if solar_compare.variance_pct > 0 %}+{% endif %}{{ solar_compare.variance_pct | round: 1 }}%</span>
+      </div>
+    </div>
+  {% elsif mode == "savings" %}
+    {% assign paid_pct = savings.percent_paid_off | at_least: 0 | at_most: 100 %}
+    <div class="flex flex--row flex--stretch-y gap--large w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between gap--small" style="flex: 1.25">
+        <div class="flex flex--row flex--left flex--center-y gap--xsmall">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M12 2v20" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
+          <span class="label">CUMULATIVE SAVINGS</span>
+        </div>
+        <span class="value value--xxlarge value--tnums">${{ savings.total_saved | round: 0 }}</span>
+        <span class="label label--small">Avoided utility charges + solar export credits</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between gap--small" style="flex: 1">
+        <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
+          <div class="flex flex--row flex--left flex--center-y gap--xsmall">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg>
+            <span class="label">SYSTEM PAID OFF</span>
+          </div>
+          <span class="label label--small label--outline">EST. {{ savings.estimated_break_even_date }}</span>
+        </div>
+        <span class="value value--xlarge value--tnums">{{ paid_pct | round: 1 }}%</span>
+        <div class="flex flex--col flex--left flex--top gap--xsmall w--full">
+          <div class="flex flex--row flex--between flex--center-y w--full">
+            <span class="label label--small">PAYBACK PROGRESS</span>
+            <span class="label label--small">{{ paid_pct | round: 0 }}%</span>
+          </div>
+          <div class="progress-bar progress-bar--base w--full"><div class="track"><div class="fill" style="width: {{ paid_pct | round: 1 }}%"></div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="divider--h"></div>
+    <div class="flex flex--row flex--stretch-y gap--medium w--full">
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <span class="label label--small">MONTHLY AVG</span>
+        <span class="value value--large value--tnums">${{ savings.average_monthly_savings | round: 0 }}/mo</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <span class="label label--small">LATEST AVOIDED</span>
+        <span class="value value--large value--tnums">${{ savings.latest_avoided_cost | round: 0 }}</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <span class="label label--small">EXPORT CREDIT</span>
+        <span class="value value--large value--tnums">${{ savings.latest_export_credit | round: 0 }}</span>
+      </div>
+    </div>
+  {% elsif mode == "powerwall" %}
+    {% assign batt_pct = powerwall.battery_pct | default: 0 | at_least: 0 | at_most: 100 %}
+    <div class="flex flex--row flex--stretch-y gap--large w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between gap--small" style="flex: 1.35">
+        <div class="flex flex--row flex--left flex--center-y gap--xsmall">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg>
+          <span class="label">SOLAR PRODUCED</span>
+        </div>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--xxlarge value--tnums">{{ powerwall.solar_produced_kwh | round: 1 }}</span>
+          <span class="label label--large" style="padding-bottom: 10px">kWh</span>
+        </div>
+        <span class="label label--small">Tesla Powerwall solar telemetry</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between gap--small" style="flex: 1">
+        <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
+          <div class="flex flex--row flex--left flex--center-y gap--xsmall">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12.667 8 10 12h4l-2.667 4" /></svg>
+            <span class="label">POWERWALL</span>
+          </div>
+          {% if powerwall.battery_pct != nil %}
+            <span class="label label--small {% if batt_pct >= 80 or batt_pct <= 20 %}label--inverted{% else %}label--outline{% endif %}">{% if batt_pct >= 80 %}CHARGED{% elsif batt_pct <= 20 %}LOW{% else %}RESERVE{% endif %}</span>
+          {% endif %}
+        </div>
+        <span class="value value--xlarge value--tnums">{% if powerwall.battery_pct != nil %}{{ batt_pct | round: 1 }}%{% else %}--%{% endif %}</span>
+        <div class="flex flex--col flex--left flex--top gap--xsmall w--full">
+          <div class="flex flex--row flex--between flex--center-y w--full">
+            <span class="label label--small">STATE OF CHARGE</span>
+            <span class="label label--small">{% if powerwall.battery_pct != nil %}{{ batt_pct | round: 0 }}%{% else %}--{% endif %}</span>
+          </div>
+          <div class="progress-bar progress-bar--base w--full"><div class="track"><div class="fill" style="width: {{ batt_pct | round: 1 }}%"></div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="divider--h"></div>
+    <div class="flex flex--row flex--stretch-y gap--medium w--full">
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <div class="flex flex--row flex--left flex--center-y gap--xsmall">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+          <span class="label label--small">HOME LOAD</span>
+        </div>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--large value--tnums">{{ powerwall.energy_used_kwh | round: 1 }}</span>
+          <span class="label" style="padding-bottom: 4px">kWh</span>
+        </div>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <div class="flex flex--row flex--left flex--center-y gap--xsmall">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M12 2v20" /><path d="M2 5h20" /><path d="M3 3v2" /><path d="M7 3v2" /><path d="M17 3v2" /><path d="M21 3v2" /><path d="m19 5-7 7-7-7" /></svg>
+          <span class="label label--small">GRID IMPORTED</span>
+        </div>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--large value--tnums">{{ powerwall.grid_imported_kwh | round: 1 }}</span>
+          <span class="label" style="padding-bottom: 4px">kWh</span>
+        </div>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <div class="flex flex--row flex--left flex--center-y gap--xsmall">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /><path d="M4 21h16" /></svg>
+          <span class="label label--small">GRID EXPORTED</span>
+        </div>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--large value--tnums">{{ powerwall.grid_exported_kwh | round: 1 }}</span>
+          <span class="label" style="padding-bottom: 4px">kWh</span>
+        </div>
+      </div>
+    </div>
+  {% else %}
+    {% assign paid_pct = savings.percent_paid_off | at_least: 0 | at_most: 100 %}
+    <div class="flex flex--row flex--stretch-y gap--large w--full" style="flex: 1">
+      <div class="flex flex--col flex--left flex--between gap--small" style="flex: 1.2">
+        <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
+          <span class="label">SOLAR TODAY (ENP / TES)</span>
+          <span class="label label--small label--outline">{% if solar_compare.variance_pct > 0 %}+{% endif %}{{ solar_compare.variance_pct | round: 1 }}% {{ range | upcase }}</span>
+        </div>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--xlarge value--tnums">{{ solar_compare.today_enphase_kwh | round: 1 }} / {{ solar_compare.today_tesla_kwh | round: 1 }}</span>
+          <span class="label label--large" style="padding-bottom: 4px">kWh</span>
+        </div>
+        <span class="label label--small">Enphase microinverters vs Tesla Powerwall CT</span>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--between gap--small" style="flex: 1">
+        <span class="label">{% if powerwall.battery_pct != nil %}POWERWALL SOC{% else %}TESLA GRID EXPORT{% endif %}</span>
+        <span class="value value--xlarge value--tnums">{% if powerwall.battery_pct != nil %}{{ powerwall.battery_pct | round: 1 }}%{% else %}{{ powerwall.grid_exported_kwh | round: 1 }} kWh{% endif %}</span>
+        <span class="label label--small">{% if powerwall.battery_pct != nil %}Home Load {{ powerwall.energy_used_kwh | round: 1 }} kWh{% else %}Daily grid export{% endif %}</span>
+      </div>
+    </div>
+    <div class="divider--h"></div>
+    <div class="flex flex--row flex--stretch-y gap--medium w--full">
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <span class="label label--small">GRID IMPORT ({{ range | upcase }} UTIL / TES)</span>
+        <div class="flex flex--row flex--left flex--bottom gap--xsmall">
+          <span class="value value--large value--tnums">{{ grid_compare.range_utility_import_kwh | round: 0 }} / {{ grid_compare.range_tesla_import_kwh | round: 0 }}</span>
+          <span class="label" style="padding-bottom: 4px">kWh</span>
+        </div>
+      </div>
+      <div class="divider--v" style="align-self: stretch"></div>
+      <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
+        <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
+          <span class="label label--small">ECOBEE HVAC · PAYBACK</span>
+          <span class="label label--small label--outline">{{ paid_pct | round: 1 }}% ROI</span>
+        </div>
+        <span class="value value--large value--tnums">{{ hvac.hvac_share_pct | round: 0 }}% · ${{ savings.total_saved | round: 0 }}</span>
+      </div>
+    </div>
+  {% endif %}
+</div>
+
+{% assign bar_title = "CompareEnergy" %}
+{% if mode == "powerwall" %}{% assign bar_title = "Powerwall" %}{% endif %}
+{% if mode == "solar_compare" %}{% assign bar_title = "Solar Compare" %}{% endif %}
+{% if mode == "savings" %}{% assign bar_title = "Solar Payback" %}{% endif %}
+{% render "ce_title_bar", title: bar_title, site_name: site_name, trmnl: trmnl %}

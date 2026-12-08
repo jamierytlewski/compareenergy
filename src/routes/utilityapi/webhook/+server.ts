@@ -1,101 +1,158 @@
+import { env, waitUntil } from 'cloudflare:workers';
+import { json, type RequestHandler } from '@sveltejs/kit';
+import { and, eq } from 'drizzle-orm';
+import {
+	providerConnectionsTable,
+	sitesTable,
+	utilityapiIntervalsTable,
+	utilityapiWebhooksTable
+} from '../../../db/schema';
+import { verifySecretConstantTime } from '#lib/server/crypto.ts';
+import { getDb } from '#lib/server/db.ts';
+import {
+	fetchAndSyncUtilityApiIntervals,
+	resolveUtilityApiToken,
+	syncUtilityApiMeterIncremental
+} from '#lib/server/utilityapi.ts';
 import type { Webhook } from '../../../models/UtilityApi/WebHook';
-import type { RequestHandler } from './$types';
 
-import { UTILITY_API_BASE_URL, UTILITY_API_KEY } from '$env/static/private';
-import { supabase } from '$lib/supabaseClient';
-import type { IntervalList } from '../../../models/UtilityApi/IntervalList';
+export const POST: RequestHandler = async ({ request }) => {
+	const expectedSecret = env.UTILITY_API_WEBHOOK_SECRET;
+	const providedSecret = request.headers.get('x-utilityapi-secret');
+	const isAuthorized = await verifySecretConstantTime(providedSecret, expectedSecret);
+	if (!isAuthorized) {
+		console.warn(
+			JSON.stringify({
+				event: 'utilityapi_webhook_unauthorized',
+				hasProvidedSecret: Boolean(providedSecret),
+				hasExpectedSecret: Boolean(expectedSecret)
+			})
+		);
+		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
 
-export const POST: RequestHandler = async ({ request, platform }) => {
-	const response = (await request.json()) as Webhook;
-	const { error } = await supabase.from('UtilityApiWebhook').insert({
-		data: response
-	});
-	if (error) {
-		console.error('Error inserting into Supabase:', error);
+	let response: Webhook;
+	try {
+		response = (await request.json()) as Webhook;
+	} catch {
+		return json({ error: 'Invalid JSON webhook payload' }, { status: 400 });
+	}
+	const db = getDb();
+
+	try {
+		await db.insert(utilityapiWebhooksTable).values({
+			payload_json: JSON.stringify(response),
+			received_at: new Date().toISOString()
+		});
+	} catch (error) {
+		console.error(
+			JSON.stringify({
+				event: 'utilityapi_webhook_log_error',
+				error: error instanceof Error ? error.message : String(error)
+			})
+		);
 	}
 
 	const processEvents = async () => {
 		for (const event of response.events || []) {
-			console.log('Processing event:', event.type);
-			if (
-				event.type === 'meter_historical_collection_finished_successful' ||
-				event.type === 'meter_intervals_added'
-			) {
-				try {
-					const { data, error } = await supabase
-						.from('UtilityApiIntervals')
-						.select('start')
-						.order('start', { ascending: false })
-						.eq('meter_uid', event.meter_uid)
+			try {
+				const [matchingSite, matchingConn] = await Promise.all([
+					db
+						.select({ id: sitesTable.id })
+						.from(sitesTable)
+						.where(eq(sitesTable.utilityapi_meter_uid, event.meter_uid))
+						.limit(1),
+					db
+						.select()
+						.from(providerConnectionsTable)
+						.where(
+							and(
+								eq(providerConnectionsTable.provider, 'utilityapi'),
+								eq(providerConnectionsTable.external_account_id, event.meter_uid)
+							)
+						)
+						.limit(1)
+				]);
+
+				const siteId = matchingSite[0]?.id ?? matchingConn[0]?.site_id ?? null;
+				const token = resolveUtilityApiToken(matchingConn[0]?.access_token);
+
+				if (!token) {
+					console.warn(
+						JSON.stringify({
+							event: 'utilityapi_webhook_missing_token',
+							meterUid: event.meter_uid,
+							eventType: event.type
+						})
+					);
+					continue;
+				}
+
+				if (
+					event.type === 'meter_historical_collection_finished_successful' ||
+					event.type === 'meter_intervals_added'
+				) {
+					const existingCountRows = await db
+						.select({ id: utilityapiIntervalsTable.id })
+						.from(utilityapiIntervalsTable)
+						.where(eq(utilityapiIntervalsTable.meter_uid, event.meter_uid))
 						.limit(1);
 
-					console.log('Fetching latest start from Supabase for meter_uid:', event.meter_uid);
+					const result = await syncUtilityApiMeterIncremental(db, {
+						meterUid: event.meter_uid,
+						siteId,
+						token,
+						fullIfEmpty:
+							event.type === 'meter_historical_collection_finished_successful' &&
+							existingCountRows.length === 0
+					});
 
-					if (error) {
-						console.error('Error fetching latest start from Supabase:', error);
-						continue;
+					if (matchingConn[0]) {
+						const nowIso = new Date().toISOString();
+						await db
+							.update(providerConnectionsTable)
+							.set({ last_sync_at: nowIso, updated_at: nowIso })
+							.where(eq(providerConnectionsTable.id, matchingConn[0].id));
 					}
-					const latestRecord = data && data.length > 0 ? data[0] : null;
 
-					console.log('Latest start from Supabase:', latestRecord);
-					let next: string | null =
-						`${UTILITY_API_BASE_URL}/intervals?meters=${event.meter_uid}&start=${latestRecord?.start.slice(0, 10)}&limit=1&order=earliest_first`;
-					while (next !== null) {
-						next = await updateIntervalsInSupabase(next, event.meter_uid);
-					}
-				} catch (err) {
-					console.error('Error processing meter event:', err);
+					console.log(
+						JSON.stringify({
+							event: 'utilityapi_webhook_synced',
+							meterUid: event.meter_uid,
+							eventType: event.type,
+							syncedCount: result.syncedCount,
+							pagesFetched: result.pagesFetched
+						})
+					);
+				} else if (event.type === 'archive') {
+					const result = await fetchAndSyncUtilityApiIntervals(db, {
+						meterUid: event.meter_uid,
+						siteId,
+						start: event.ts,
+						token
+					});
+					console.log(
+						JSON.stringify({
+							event: 'utilityapi_webhook_archive_synced',
+							meterUid: event.meter_uid,
+							syncedCount: result.syncedCount
+						})
+					);
 				}
-			}
-			if (event.type === 'archive') {
-				let next: string | null =
-					`${UTILITY_API_BASE_URL}/intervals?meters=${event.meter_uid}&start=${event.ts}&limit=1&order=earliest_first`;
-				while (next !== null) {
-					next = await updateIntervalsInSupabase(next, event.meter_uid);
-				}
+			} catch (err) {
+				console.error(
+					JSON.stringify({
+						event: 'utilityapi_webhook_event_error',
+						meterUid: event.meter_uid,
+						eventType: event.type,
+						error: err instanceof Error ? err.message : String(err)
+					})
+				);
 			}
 		}
 	};
 
-	if (platform?.ctx) {
-		platform.ctx.waitUntil(processEvents());
-	} else {
-		await processEvents();
-	}
-
-	console.log('response', response);
+	waitUntil(processEvents());
 
 	return new Response('Webhook received', { status: 200 });
 };
-
-async function updateIntervalsInSupabase(url: string, meter_uid: string) {
-	// Implement the logic to update intervals in Supabase
-	const res = await fetch(url, {
-		method: 'GET',
-		headers: {
-			'Content-Type': 'application/json',
-			Authorization: `Bearer ${UTILITY_API_KEY}`
-		}
-	});
-	const intervalData = (await res.json()) as IntervalList;
-
-	for (const intervals of intervalData.intervals) {
-		const readingsWithMeter = intervals.readings.map((reading) => ({
-			start: reading.start,
-			end: reading.end,
-			meter_uid: meter_uid,
-			fwd: reading.datapoints.find((dp) => dp.type === 'fwd')?.value,
-			rev: reading.datapoints.find((dp) => dp.type === 'rev')?.value,
-			net: reading.datapoints.find((dp) => dp.type === 'net')?.value
-		}));
-		console.log('readingsWithMeter', readingsWithMeter);
-
-		const { error } = await supabase
-			.from('UtilityApiIntervals')
-			.upsert(readingsWithMeter, { onConflict: 'meter_uid,start' });
-		if (error) {
-			console.error('Error upserting into Supabase:', error);
-		}
-	}
-	return intervalData.next;
-}

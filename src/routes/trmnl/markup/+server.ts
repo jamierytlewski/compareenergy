@@ -1,36 +1,56 @@
-import { getJwtExpiry } from '$lib/jwt';
-import { supabase } from '$lib/supabaseClient';
-import { refreshTeslaToken } from '$lib/tesla';
+import { env, waitUntil } from 'cloudflare:workers';
 import { error as kitError, json, type RequestHandler } from '@sveltejs/kit';
-import type { TrmnlRow } from '../../../models/TrmnlRow';
-import { AUDIENCE } from '$env/static/private';
-import type { TeslaResponse } from '../../../models/TeslaResponse';
+import { and, desc, eq, gte, or } from 'drizzle-orm';
+import { upsertEnergyData } from '../../../db/energy';
+import { getEnphaseToken } from '../../../db/enphase';
+import {
+	enphaseEnergyTable,
+	energyTable,
+	sitesTable,
+	trmnlDevicesTable,
+	utilityBillsTable
+} from '../../../db/schema';
+import { syncEnphaseHourly } from '#lib/enphase.ts';
+import { getJwtExpiry } from '#lib/jwt.ts';
+import { getPaybackSummary } from '#lib/savingsEngine.ts';
+import { verifySecretConstantTime } from '#lib/server/crypto.ts';
+import { getDb } from '#lib/server/db.ts';
+import { logError, logWarn } from '#lib/server/log.ts';
+import { formatDateInTimeZone, toSiteLocalDate } from '#lib/server/timezone.ts';
+import { refreshTeslaToken } from '#lib/tesla.ts';
+import {
+	normalizeViewMode,
+	renderPowerwallMarkup,
+	renderSavingsMarkup,
+	renderSolarCompareMarkup
+} from '#lib/trmnlMarkup.ts';
 import type { EnergyHistory, TimeSeries } from '../../../models/EnergyHistory';
 import type { LiveStatus } from '../../../models/LiveStatus';
-import { upsertEnergyData } from '../../../db/energy';
-import { drizzle } from 'drizzle-orm/d1';
+import type { TeslaResponse } from '../../../models/TeslaResponse';
 
-export const POST: RequestHandler = async ({ request, platform }) => {
-	console.log('POST /trmnl/markup called', request);
-	console.log('Length', request.headers.get('content-length'));
+function shiftDateDays(dateStr: string, deltaDays: number): string {
+	const d = new Date(`${dateStr}T12:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + deltaDays);
+	return d.toISOString().slice(0, 10);
+}
 
-	// 1. extract and validate Authorization header
+export const POST: RequestHandler = async ({ request, url }) => {
 	const authHeader = request.headers.get('authorization');
 	if (!authHeader) {
 		throw kitError(401, 'Missing Authorization header');
 	}
-	const token = authHeader.split(' ')[1];
+	const token = authHeader.split(' ')[1]?.trim();
 	if (!token) {
 		throw kitError(401, 'Invalid Authorization header format');
 	}
-	// 2. parse form data
+
 	const form = await request.formData();
-	const uuid = form.get('user_uuid') as string | null;
+	const rawUuid = form.get('user_uuid');
+	const uuid = typeof rawUuid === 'string' ? rawUuid.trim() : '';
 	if (!uuid) {
 		throw kitError(400, 'Missing user_uuid in form data');
 	}
 
-	// collect any other form fields as filter params for Trmnl
 	const filters: Record<string, string> = {};
 	for (const [key, value] of form.entries()) {
 		if (key !== 'uuid' && typeof value === 'string') {
@@ -38,517 +58,252 @@ export const POST: RequestHandler = async ({ request, platform }) => {
 		}
 	}
 
-	// 3. query the Trmnl table
-	// Fetch token row from Supabase
-	const { data, error: dbError } = await supabase
-		.from('Trmnl')
-		.select('*')
-		.eq('uuid', uuid)
-		.order('created_at', { ascending: false })
-		.single<TrmnlRow>();
-	if (dbError || !data) {
-		if (dbError) {
-			console.error('DB error:', dbError);
-		}
-		return json({ error: 'No token found for user' });
+	const db = getDb();
+	const rows = await db
+		.select()
+		.from(trmnlDevicesTable)
+		.where(eq(trmnlDevicesTable.uuid, uuid))
+		.limit(1);
+
+	const device = rows[0];
+	if (!device) {
+		return json({ error: 'No TRMNL device found for user_uuid' }, { status: 404 });
 	}
 
-	// Parse JWT for expiry
-	const expiry = getJwtExpiry(data.access_token);
-	const expired = expiry ? Date.now() > expiry : true;
+	if (!(await verifySecretConstantTime(token, device.trmnl_access_token))) {
+		throw kitError(401, 'Invalid TRMNL access token');
+	}
 
-	if (expired) {
-		try {
-			const newToken = await refreshTeslaToken(data.refresh_token, uuid);
-			data.access_token = newToken.access_token;
-		} catch {
-			return kitError(500, 'Failed to refresh token');
+	const siteId = device.energy_site_id || device.site_id || '';
+	const siteConditions = [];
+	if (device.site_id) siteConditions.push(eq(sitesTable.id, device.site_id));
+	if (siteId) siteConditions.push(eq(sitesTable.tesla_site_id, siteId));
+	if (device.user_id) siteConditions.push(eq(sitesTable.user_id, device.user_id));
+
+	let timeZone = 'America/Detroit';
+	if (siteConditions.length > 0) {
+		const siteRows = await db
+			.select({ timezone: sitesTable.timezone })
+			.from(sitesTable)
+			.where(siteConditions.length === 1 ? siteConditions[0] : or(...siteConditions))
+			.limit(1);
+		if (siteRows[0]?.timezone) {
+			timeZone = siteRows[0].timezone;
 		}
 	}
 
-	const res = await fetch(
-		`${AUDIENCE}/api/1/energy_sites/${data.energy_site_id}/calendar_history?kind=energy&period=day&time_zone=America/Detroit`,
-		{
-			headers: {
-				Authorization: `Bearer ${data.access_token}`
+	const instanceLabel = device.instance_label || url.hostname;
+	const viewMode = normalizeViewMode(filters.view_mode || device.view_mode);
+	const audience = env.AUDIENCE || 'https://fleet-api.prd.na.vn.cloud.tesla.com';
+
+	// Refresh Tesla access token if needed and device has Tesla credentials
+	let accessToken = device.access_token || '';
+	if (accessToken && device.refresh_token) {
+		const expiry = getJwtExpiry(accessToken);
+		const expired = expiry ? Date.now() > expiry : true;
+		if (expired) {
+			try {
+				const newToken = await refreshTeslaToken(device.refresh_token, uuid);
+				accessToken = newToken.access_token;
+			} catch (err) {
+				logError('trmnl_markup_tesla_refresh_failed', { uuid }, err);
+				throw kitError(500, 'Failed to refresh Tesla token');
 			}
 		}
-	);
-	const item = (await res.json()) as TeslaResponse<EnergyHistory>;
+	}
 
-	if (platform?.env?.compare_energy && item?.response?.time_series) {
-		const db = drizzle(platform.env.compare_energy);
-		const upsertPromise = upsertEnergyData(db, data.energy_site_id, item.response.time_series);
-		if (platform?.ctx) {
-			platform.ctx.waitUntil(upsertPromise);
-		} else {
-			await upsertPromise;
+	let timeSeries: TimeSeries[] = [];
+	let batteryPct = 0;
+
+	if (accessToken && siteId) {
+		const encodedTz = encodeURIComponent(timeZone);
+		const [historyRes, statusRes] = await Promise.all([
+			fetch(
+				`${audience}/api/1/energy_sites/${siteId}/calendar_history?kind=energy&period=day&time_zone=${encodedTz}`,
+				{ headers: { Authorization: `Bearer ${accessToken}` } }
+			),
+			fetch(`${audience}/api/1/energy_sites/${siteId}/live_status`, {
+				headers: { Authorization: `Bearer ${accessToken}` }
+			})
+		]);
+
+		if (historyRes.ok) {
+			const historyPayload = (await historyRes.json()) as TeslaResponse<EnergyHistory>;
+			timeSeries = historyPayload?.response?.time_series ?? [];
+		}
+
+		if (statusRes.ok) {
+			const statusPayload = (await statusRes.json()) as TeslaResponse<LiveStatus>;
+			batteryPct = statusPayload?.response?.percentage_charged ?? 0;
 		}
 	}
 
-	const resStatus = await fetch(
-		`${AUDIENCE}/api/1/energy_sites/${data.energy_site_id}/live_status`,
-		{
-			headers: {
-				Authorization: `Bearer ${data.access_token}`
-			}
-		}
-	);
-	const status = (await resStatus.json()) as TeslaResponse<LiveStatus>;
+	// Persist fetched Tesla intervals and trigger throttled Enphase sync in background
+	const bgPromises: Promise<unknown>[] = [];
+	if (siteId && timeSeries.length > 0) {
+		bgPromises.push(upsertEnergyData(db, siteId, timeSeries));
+	}
+	if (device.user_email) {
+		bgPromises.push(
+			syncEnphaseHourly(db, device.user_email, false).catch((err) => {
+				logWarn('trmnl_markup_enphase_bg_sync_failed', { uuid }, err);
+			})
+		);
+	}
+	if (bgPromises.length > 0) {
+		waitUntil(Promise.all(bgPromises));
+	}
 
-	const totals = item.response.time_series.reduce(
+	const totals = timeSeries.reduce(
 		(acc, curr) => {
-			acc.solar_energy_exported += curr.solar_energy_exported;
-			acc.generator_energy_exported += curr.generator_energy_exported;
-			acc.grid_energy_imported += curr.grid_energy_imported;
-			acc.grid_services_energy_imported += curr.grid_services_energy_imported;
-			acc.grid_services_energy_exported += curr.grid_services_energy_exported;
-			acc.grid_energy_exported_from_solar += curr.grid_energy_exported_from_solar;
-			acc.grid_energy_exported_from_generator += curr.grid_energy_exported_from_generator;
-			acc.grid_energy_exported_from_battery += curr.grid_energy_exported_from_battery;
-			acc.battery_energy_exported += curr.battery_energy_exported;
-			acc.battery_energy_imported_from_grid += curr.battery_energy_imported_from_grid;
-			acc.battery_energy_imported_from_solar += curr.battery_energy_imported_from_solar;
-			acc.battery_energy_imported_from_generator += curr.battery_energy_imported_from_generator;
-			acc.consumer_energy_imported_from_grid += curr.consumer_energy_imported_from_grid;
-			acc.consumer_energy_imported_from_solar += curr.consumer_energy_imported_from_solar;
-			acc.consumer_energy_imported_from_battery += curr.consumer_energy_imported_from_battery;
-			acc.consumer_energy_imported_from_generator += curr.consumer_energy_imported_from_generator;
+			acc.solar_energy_exported += curr.solar_energy_exported ?? 0;
+			acc.grid_energy_imported += curr.grid_energy_imported ?? 0;
+			acc.grid_energy_exported_from_solar += curr.grid_energy_exported_from_solar ?? 0;
+			acc.grid_energy_exported_from_battery += curr.grid_energy_exported_from_battery ?? 0;
+			acc.consumer_energy_imported_from_grid += curr.consumer_energy_imported_from_grid ?? 0;
+			acc.consumer_energy_imported_from_solar += curr.consumer_energy_imported_from_solar ?? 0;
+			acc.consumer_energy_imported_from_battery += curr.consumer_energy_imported_from_battery ?? 0;
+			acc.consumer_energy_imported_from_generator +=
+				curr.consumer_energy_imported_from_generator ?? 0;
 			return acc;
 		},
 		{
 			solar_energy_exported: 0,
-			generator_energy_exported: 0,
 			grid_energy_imported: 0,
-			grid_services_energy_imported: 0,
-			grid_services_energy_exported: 0,
 			grid_energy_exported_from_solar: 0,
-			grid_energy_exported_from_generator: 0,
 			grid_energy_exported_from_battery: 0,
-			battery_energy_exported: 0,
-			battery_energy_imported_from_grid: 0,
-			battery_energy_imported_from_solar: 0,
-			battery_energy_imported_from_generator: 0,
 			consumer_energy_imported_from_grid: 0,
 			consumer_energy_imported_from_solar: 0,
 			consumer_energy_imported_from_battery: 0,
 			consumer_energy_imported_from_generator: 0
-		} as TimeSeries
+		}
 	);
 
-	const energyUsage =
-		totals.consumer_energy_imported_from_battery +
-		totals.consumer_energy_imported_from_generator +
-		totals.consumer_energy_imported_from_grid +
-		totals.consumer_energy_imported_from_solar;
-	console.log('Totals:', totals);
+	let markupPayload;
 
-	const response = json({
-		markup: `<div class="view view--full"><div class="layout layout--col layout--stretch">
-  <div class="grid grid--cols-2 gap--large">
-    <div class="grid">
-      <div class="col col--span-1 col--center">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun-icon lucide-sun">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2" />
-          <path d="M12 20v2" />
-          <path d="m4.93 4.93 1.41 1.41" />
-          <path d="m17.66 17.66 1.41 1.41" />
-          <path d="M2 12h2" />
-          <path d="M20 12h2" />
-          <path d="m6.34 17.66-1.41 1.41" />
-          <path d="m19.07 4.93-1.41 1.41" />
-        </svg>
+	if (viewMode === 'solar_compare') {
+		const todayStr = formatDateInTimeZone(new Date(), timeZone);
+		const sevenDayStart = shiftDateDays(todayStr, -6);
+		const bufferStart = shiftDateDays(sevenDayStart, -1);
 
-      </div>
-      <div class="col col--center col--span-3">
-        <div class="item">
-          <div class="content">
-            <span class="value value--large value--tnums">${(totals.solar_energy_exported / 1000).toFixed(1)}kWh</span>
-            <span class="label">Energy Produced</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="grid">
-      <div class="col col--center col--span-3">
-        <div class="item ">
-          <div class="content">
-            <span class="value value--large value--tnums">${status.response.percentage_charged.toFixed(1)}%</span>
-            <span class="label">Battery Percentage</span>
-          </div>
-        </div>
-      </div>
-      <div class="col col--center col--span-1 flex flex--end">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-smartphone-charging-icon lucide-smartphone-charging">
-          <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
-          <path d="M12.667 8 10 12h4l-2.667 4" />
-        </svg>
-      </div>
+		const enphaseToken = await getEnphaseToken(db, device.user_email);
+		let todayEnphaseKwh = 0;
+		let sevenDayEnphaseKwh = 0;
 
-    </div>
-    <div class="grid">
-      <div class="col--span-1 col col--center">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house-icon lucide-house">
-          <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
-          <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-        </svg>
-      </div>
-      <div class="col col--center col--span-3">
-        <div class="item ">
-          <div class="content">
-            <span class="value value--large value--tnums">${(energyUsage / 1000).toFixed(1)}kWh</span>
-            <span class="label">Energy Used</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="grid">
-      <div class="col col--center col--span-3">
-        <div class="row">
-          <div class="item">
-            <div class="content">
-              <span class="value value--medium">${(totals.grid_energy_imported / 1000).toFixed(1)}kWh</span>
-              <span class="label">Energy Imported</span>
-            </div>
-          </div>
-        </div>
-        <div class="row">
-          <div class="item">
-            <div class="content">
-              <span class="value value--medium">${(totals.grid_energy_exported_from_solar / 1000).toFixed(1)}kWh</span>
-              <span class="label">Energy Exported</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="col--span-1 col col--center flex flex--end">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-utility-pole-icon lucide-utility-pole">
-          <path d="M12 2v20" />
-          <path d="M2 5h20" />
-          <path d="M3 3v2" />
-          <path d="M7 3v2" />
-          <path d="M17 3v2" />
-          <path d="M21 3v2" />
-          <path d="m19 5-7 7-7-7" />
-        </svg>
-      </div>
-    </div>
-  </div>
+		if (enphaseToken?.system_id) {
+			const enphaseRows = await db
+				.select()
+				.from(enphaseEnergyTable)
+				.where(
+					and(
+						eq(enphaseEnergyTable.system_id, enphaseToken.system_id),
+						gte(enphaseEnergyTable.date, sevenDayStart)
+					)
+				);
+			for (const r of enphaseRows) {
+				if (r.date > todayStr) continue;
+				const kwh = r.production_wh / 1000;
+				sevenDayEnphaseKwh += kwh;
+				if (r.date === todayStr) {
+					todayEnphaseKwh = kwh;
+				}
+			}
+		}
 
-</div>
+		const todayTeslaKwh = totals.solar_energy_exported / 1000;
+		let sevenDayTeslaKwh = todayTeslaKwh;
+		if (siteId) {
+			const teslaRows = await db
+				.select({
+					timestamp: energyTable.timestamp,
+					solar_energy_exported: energyTable.solar_energy_exported
+				})
+				.from(energyTable)
+				.where(
+					and(
+						eq(energyTable.site_id, siteId),
+						gte(energyTable.timestamp, `${bufferStart}T00:00:00`)
+					)
+				);
 
-<div class="title_bar">
-  <img class="image" src="https://usetrmnl.com/images/plugins/profitwell--render.svg">
-  <span class="title">PwrWll</span>
-  <span class="instance">jamie.rytlew.ski</span>
-</div>
-</div>
-`,
-		markup_half_horizontal: `<div class="view view--half_horizontal"><div class="layout layout--col layout--stretch">
-  <div class="grid grid--cols-2 gap--large">
-    <div class="grid">
-      <div class="col col--span-1 col--center">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun-icon lucide-sun">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2" />
-          <path d="M12 20v2" />
-          <path d="m4.93 4.93 1.41 1.41" />
-          <path d="m17.66 17.66 1.41 1.41" />
-          <path d="M2 12h2" />
-          <path d="M20 12h2" />
-          <path d="m6.34 17.66-1.41 1.41" />
-          <path d="m19.07 4.93-1.41 1.41" />
-        </svg>
+			let dbSevenDayWh = 0;
+			for (const row of teslaRows) {
+				const localDate = toSiteLocalDate(row.timestamp, timeZone);
+				if (localDate && localDate >= sevenDayStart && localDate <= todayStr) {
+					dbSevenDayWh += row.solar_energy_exported ?? 0;
+				}
+			}
 
-      </div>
-      <div class="col col--center col--span-3">
-        <div class="item">
-          <div class="content">
-            <span class="value value--medium value--tnums">${(totals.solar_energy_exported / 1000).toFixed(1)}</span>
-            <span class="label">Energy Produced</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="grid">
-      <div class="col col--center col--span-3">
-        <div class="item ">
-          <div class="content">
-            <span class="value value--medium value--tnums">${status.response.percentage_charged.toFixed(1)}%</span>
-            <span class="label">Battery Percentage</span>
-          </div>
-        </div>
-      </div>
-      <div class="col col--center col--span-1 flex flex--end">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-smartphone-charging-icon lucide-smartphone-charging">
-          <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
-          <path d="M12.667 8 10 12h4l-2.667 4" />
-        </svg>
-      </div>
+			const dbSevenDay = dbSevenDayWh / 1000;
+			if (dbSevenDay > 0) {
+				sevenDayTeslaKwh = dbSevenDay;
+			}
+		}
 
-    </div>
-    <div class="grid">
-      <div class="col--span-1 col col--center">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house-icon lucide-house">
-          <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
-          <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-        </svg>
-      </div>
-      <div class="col col--center col--span-3">
-        <div class="item ">
-          <div class="content">
-            <span class="value value--medium value--tnums">${(energyUsage / 1000).toFixed(1)}kwh</span>
-            <span class="label">Energy Used</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="grid">
-      <div class="col col--center col--span-3">
-        <div class="row">
-          <div class="item">
-            <div class="content">
-              <span class="value value--small">${(totals.grid_energy_imported / 1000).toFixed(1)}kwh</span>
-              <span class="label">Energy Imported</span>
-            </div>
-          </div>
-        </div>
-        <div class="row">
-          <div class="item">
-            <div class="content">
-              <span class="value value--small">${(totals.grid_energy_exported_from_solar / 1000).toFixed(1)}kwh</span>
-              <span class="label">Energy Exported</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="col--span-1 col col--center flex flex--end">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-utility-pole-icon lucide-utility-pole">
-          <path d="M12 2v20" />
-          <path d="M2 5h20" />
-          <path d="M3 3v2" />
-          <path d="M7 3v2" />
-          <path d="M17 3v2" />
-          <path d="M21 3v2" />
-          <path d="m19 5-7 7-7-7" />
-        </svg>
-      </div>
-    </div>
-  </div>
+		const variancePct =
+			sevenDayTeslaKwh > 0 ? ((sevenDayEnphaseKwh - sevenDayTeslaKwh) / sevenDayTeslaKwh) * 100 : 0;
 
-</div>
+		markupPayload = renderSolarCompareMarkup(
+			{
+				todayEnphaseKwh,
+				todayTeslaKwh,
+				sevenDayEnphaseKwh,
+				sevenDayTeslaKwh,
+				variancePct
+			},
+			instanceLabel
+		);
+	} else if (viewMode === 'savings') {
+		const payback = siteId
+			? await getPaybackSummary(db, siteId)
+			: {
+					totalSavingsToDate: 0,
+					percentPaidOff: 0,
+					averageMonthlySavings: 0,
+					estimatedBreakEvenDate: 'N/A'
+				};
 
-<div class="title_bar">
-  <img class="image" src="https://usetrmnl.com/images/plugins/profitwell--render.svg">
-  <span class="title">PwrWll</span>
-  <span class="instance">jamie.rytlew.ski</span>
-</div>
-</div>
-`,
-		markup_half_vertical: `<div class="view view--half_vertical">
-    <div class="layout layout--col layout--stretch">
-  <div class="grid grid--cols-1 gap--large">
-    <div class="grid">
-      <div class="col col--span-1 col--center">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun-icon lucide-sun">
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2" />
-          <path d="M12 20v2" />
-          <path d="m4.93 4.93 1.41 1.41" />
-          <path d="m17.66 17.66 1.41 1.41" />
-          <path d="M2 12h2" />
-          <path d="M20 12h2" />
-          <path d="m6.34 17.66-1.41 1.41" />
-          <path d="m19.07 4.93-1.41 1.41" />
-        </svg>
+		const latestBills = siteId
+			? await db
+					.select()
+					.from(utilityBillsTable)
+					.where(eq(utilityBillsTable.site_id, siteId))
+					.orderBy(desc(utilityBillsTable.start_date))
+					.limit(1)
+			: [];
 
-      </div>
-      <div class="col col--center col--span-3">
-        <div class="item">
-          <div class="content">
-            <span class="value value--large value--tnums">${(totals.solar_energy_exported / 1000).toFixed(1)}</span>
-            <span class="label">Energy Produced</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="grid">
-      <div class="col col--center col--span-1 flex flex--end">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-smartphone-charging-icon lucide-smartphone-charging">
-          <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
-          <path d="M12.667 8 10 12h4l-2.667 4" />
-        </svg>
-      </div>
-      <div class="col col--center col--span-3">
-        <div class="item ">
-          <div class="content">
-            <span class="value value--large value--tnums">${status.response.percentage_charged.toFixed(1)}%</span>
-            <span class="label">Battery Percentage</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="grid">
-      <div class="col--span-1 col col--center">
-        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house-icon lucide-house">
-          <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
-          <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-        </svg>
-      </div>
-      <div class="col col--center col--span-3">
-        <div class="item ">
-          <div class="content">
-            <span class="value value--large value--tnums">${(energyUsage / 1000).toFixed(1)}kwh</span>
-            <span class="label">Energy Used</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="grid">
-      <div class="col--span-1 col col--center flex flex--end">
-          <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-utility-pole-icon lucide-utility-pole">
-            <path d="M12 2v20" />
-            <path d="M2 5h20" />
-            <path d="M3 3v2" />
-            <path d="M7 3v2" />
-            <path d="M17 3v2" />
-            <path d="M21 3v2" />
-            <path d="m19 5-7 7-7-7" />
-          </svg>
-        </div>
-      <div class="col col--center col--span-3">
-        <div class="row">
-          <div class="item">
-            <div class="content">
-              <span class="value value--small">${(totals.grid_energy_imported / 1000).toFixed(1)}kwh</span>
-              <span class="label">Energy Imported</span>
-            </div>
-          </div>
-        </div>
-        <div class="row">
-          <div class="item">
-            <div class="content">
-              <span class="value value--small">${(totals.grid_energy_exported_from_solar / 1000).toFixed(1)}kwh</span>
-              <span class="label">Energy Exported</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+		markupPayload = renderSavingsMarkup(
+			{
+				totalSaved: payback.totalSavingsToDate,
+				percentPaidOff: payback.percentPaidOff,
+				averageMonthlySavings: payback.averageMonthlySavings,
+				latestAvoidedCost: latestBills[0]?.calculated_avoided_cost ?? 0,
+				latestExportCredit: latestBills[0]?.calculated_export_credit ?? 0,
+				estimatedBreakEvenDate: payback.estimatedBreakEvenDate ?? 'Calculating'
+			},
+			instanceLabel
+		);
+	} else {
+		const energyUsageWh =
+			totals.consumer_energy_imported_from_battery +
+			totals.consumer_energy_imported_from_generator +
+			totals.consumer_energy_imported_from_grid +
+			totals.consumer_energy_imported_from_solar;
 
-</div>
+		markupPayload = renderPowerwallMarkup(
+			{
+				solarProducedKwh: totals.solar_energy_exported / 1000,
+				batteryPct,
+				energyUsedKwh: energyUsageWh / 1000,
+				gridImportedKwh: totals.grid_energy_imported / 1000,
+				gridExportedKwh:
+					(totals.grid_energy_exported_from_solar + totals.grid_energy_exported_from_battery) / 1000
+			},
+			instanceLabel
+		);
+	}
 
-<div class="title_bar">
-  <img class="image" src="https://usetrmnl.com/images/plugins/profitwell--render.svg">
-  <span class="title">PwrWll</span>
-  <span class="instance">jamie.rytlew.ski</span>
-</div>
-    </div>`,
-		markup_quadrant: `<div class="view  view--quadrant">
-      <div class="layout layout--col layout--stretch">
-        <div class="grid grid--cols-2">
-          <div class="grid">
-            <div class="col col--span-1 col--center">
-              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sun-icon lucide-sun">
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2" />
-                <path d="M12 20v2" />
-                <path d="m4.93 4.93 1.41 1.41" />
-                <path d="m17.66 17.66 1.41 1.41" />
-                <path d="M2 12h2" />
-                <path d="M20 12h2" />
-                <path d="m6.34 17.66-1.41 1.41" />
-                <path d="m19.07 4.93-1.41 1.41" />
-              </svg>
-
-            </div>
-            <div class="col col--center col--span-3">
-              <div class="item">
-                <div class="content">
-                  <span class="value value--small">${(totals.solar_energy_exported / 1000).toFixed(1)}kwh</span>
-                  <span class="label">Produced</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="grid">
-
-            <div class="col col--center col--span-3">
-              <div class="item ">
-                <div class="content">
-                  <span class="value value--small value--tnums">${status.response.percentage_charged.toFixed(1)}%</span>
-                  <span class="label">Battery</span>
-                </div>
-              </div>
-            </div>
-            <div class="col col--center col--span-1 flex">
-              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-smartphone-charging-icon lucide-smartphone-charging">
-                <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
-                <path d="M12.667 8 10 12h4l-2.667 4" />
-              </svg>
-            </div>
-          </div>
-          <div class="grid">
-            <div class="col--span-1 col col--center">
-              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house-icon lucide-house">
-                <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
-                <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-              </svg>
-            </div>
-            <div class="col col--center col--span-3">
-              <div class="item ">
-                <div class="content">
-                  <span class="value value--small">${(energyUsage / 1000).toFixed(1)}kwh</span>
-                  <span class="label">Used</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="grid">
-            <div class="col col--center col--span-3">
-              <div class="row">
-                <div class="item">
-                  <div class="content">
-                    <span class="value value--xsmall">${(totals.grid_energy_imported / 1000).toFixed(1)}kwh</span>
-                    <span class="label">Imported</small>
-                  </div>
-                </div>
-              </div>
-              <div class="row">
-                <div class="item">
-                  <div class="content">
-                    <span class="value value--xsmall">${(totals.solar_energy_exported / 1000).toFixed(1)}kwh</span>
-                    <span class="label">Exported</small>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="col--span-1 col col--center flex flex--end">
-              <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-utility-pole-icon lucide-utility-pole">
-                <path d="M12 2v20" />
-                <path d="M2 5h20" />
-                <path d="M3 3v2" />
-                <path d="M7 3v2" />
-                <path d="M17 3v2" />
-                <path d="M21 3v2" />
-                <path d="m19 5-7 7-7-7" />
-              </svg>
-              </svg>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      <div class="title_bar">
-  <img class="image" src="https://usetrmnl.com/images/plugins/profitwell--render.svg">
-  <span class="title">PwrWll</span>
-  <span class="instance">jamie.rytlew.ski</span>
-</div>
-    </div>`
-	});
+	const response = json(markupPayload);
 	response.headers.set('Cache-Control', 'no-store');
 	return response;
 };

@@ -1,0 +1,26 @@
+# Core Worker runtime variables & secrets for CompareEnergy.
+# Used by Cloudflare's "Deploy to Cloudflare" setup wizard and local Wrangler dev.
+# For optional energy provider integrations (Tesla, Enphase, UtilityAPI, Ecobee, TRMNL),
+# TUI settings, and Supabase migration variables, see .env.example.
+
+# --- Authentication & Security ---
+# Required in production: generate with `openssl rand -hex 32`
+BETTER_AUTH_SECRET=
+# Required for /api/cron/sync authorization: generate with `openssl rand -hex 32`
+CRON_SECRET=
+# Recommended: comma-separated list of authorized household emails
+ALLOWED_EMAILS=
+# Public URL of your deployed Worker (e.g. https://compareenergy.<subdomain>.workers.dev)
+BETTER_AUTH_URL=http://localhost:5173
+# Comma-separated trusted origins matching BETTER_AUTH_URL
+TRUSTED_ORIGINS=http://localhost:5173
+
+# --- OAuth Providers (configure at least one) ---
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+
+# --- Optional AI Fallback ---
+# Optional: Cloudflare Workers AI (env.AI) works automatically without a key
+GEMINI_API_KEY=

@@ -1,12 +1,15 @@
-import { json } from '@sveltejs/kit';
+import { error as kitError, json } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
+import { trmnlDevicesTable } from '../../../db/schema';
+import { verifySecretConstantTime } from '#lib/server/crypto.ts';
+import { getDb } from '#lib/server/db.ts';
 import type { RequestHandler } from './$types';
-import { supabase } from '$lib/supabaseClient';
 
 export const POST: RequestHandler = async ({ request }) => {
 	const authHeader = request.headers.get('authorization');
-	let token = '';
-	if (authHeader) {
-		token = authHeader.split(' ')[1] || '';
+	const token = authHeader ? authHeader.split(' ')[1]?.trim() || '' : '';
+	if (!token) {
+		throw kitError(401, 'Missing Authorization bearer token');
 	}
 
 	let uuid: string | undefined;
@@ -14,21 +17,31 @@ export const POST: RequestHandler = async ({ request }) => {
 		const payload = (await request.json()) as { user?: { uuid?: string }; uuid?: string };
 		uuid = payload?.user?.uuid || payload?.uuid;
 	} catch {
-		// Body might not be JSON or empty
+		// Body might be empty
 	}
 
-	console.log('Received TRMNL uninstall webhook:', { uuid, hasToken: !!token });
+	const db = getDb();
 
 	if (uuid) {
-		const { error } = await supabase.from('Trmnl').delete().eq('uuid', uuid);
-		if (error) {
-			console.error('Error deleting TRMNL entry by uuid:', error);
+		const rows = await db
+			.select()
+			.from(trmnlDevicesTable)
+			.where(eq(trmnlDevicesTable.uuid, uuid))
+			.limit(1);
+
+		const device = rows[0];
+		if (!device) {
+			return json({ status: 'ok' });
 		}
-	} else if (token) {
-		const { error } = await supabase.from('Trmnl').delete().eq('trmnl_access_token', token);
-		if (error) {
-			console.error('Error deleting TRMNL entry by token:', error);
+
+		const isAuthorized = await verifySecretConstantTime(token, device.trmnl_access_token);
+		if (!isAuthorized) {
+			throw kitError(401, 'Invalid TRMNL access token');
 		}
+
+		await db.delete(trmnlDevicesTable).where(eq(trmnlDevicesTable.id, device.id));
+	} else {
+		await db.delete(trmnlDevicesTable).where(eq(trmnlDevicesTable.trmnl_access_token, token));
 	}
 
 	return json({ status: 'ok' });

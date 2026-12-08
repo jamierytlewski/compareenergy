@@ -2,9 +2,10 @@ import { energyTable } from './schema';
 import { sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import type { TimeSeries } from '../models/EnergyHistory';
+import { logError } from '../lib/server/log';
 
 export async function upsertEnergyData(
-	db: DrizzleD1Database,
+	db: DrizzleD1Database<any>,
 	siteId: string,
 	timeSeries: TimeSeries[],
 	onProgress?: (msg: string) => void
@@ -76,8 +77,9 @@ export async function upsertEnergyData(
 			if (onProgress) {
 				onProgress(errorMsg);
 			} else {
-				console.error(errorMsg);
+				logError('energy_data_upsert_batch_failed', { siteId, count: batchChunk.length }, e);
 			}
+			throw e;
 		}
 	}
 

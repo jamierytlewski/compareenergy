@@ -1,0 +1,63 @@
+name: CI & Deploy to Cloudflare Workers
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: compareenergy-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  verify-and-deploy:
+    name: Verify, Migrate D1 & Deploy Worker
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Format, Oxlint & Type-Aware Lint (Vite+)
+        run: ./node_modules/.bin/vp check
+
+      - name: SvelteKit Sync & Type Check (tsgo)
+        run: bun run check
+
+      - name: Unit Tests (Vitest)
+        run: ./node_modules/.bin/vp test --run
+
+      - name: Build SvelteKit Worker & Attach Cron Trigger
+        run: bun run build
+
+      - name: Dry-Run Worker Bundle (Pull Requests)
+        if: github.event_name == 'pull_request'
+        run: ./node_modules/.bin/wrangler deploy --dry-run --outdir /tmp/compareenergy-dryrun
+
+      - name: Apply Cloudflare D1 Production Migrations
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 migrations apply compare_energy --remote
+
+      - name: Deploy Worker & Static Assets to Cloudflare
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
