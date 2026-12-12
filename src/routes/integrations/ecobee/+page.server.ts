@@ -613,12 +613,14 @@ export const actions: Actions = {
 			});
 		}
 
+		const current = await getHvacEquipmentProfile(db, site.id);
 		const calibration = await calibrateHvacWattageFromTesla(
 			db,
 			site.id,
 			teslaSiteId,
 			thermostatId,
-			site.timezone
+			site.timezone,
+			{ auxIsGas: current.aux_is_gas === 1 }
 		);
 
 		if (calibration.matchedIntervals === 0) {
@@ -628,7 +630,6 @@ export const actions: Actions = {
 			});
 		}
 
-		const current = await getHvacEquipmentProfile(db, site.id);
 		const updatedProfile = {
 			cool_stage1_kw: calibration.cool_stage1_kw ?? current.cool_stage1_kw,
 			cool_stage2_kw: calibration.cool_stage2_kw ?? current.cool_stage2_kw,
@@ -657,10 +658,15 @@ export const actions: Actions = {
 
 		await recalculateEcobeeEstimatedKwh(db, site.id, updatedProfile, thermostatId);
 
+		const lagSuffix =
+			calibration.detectedLagMinutes && calibration.detectedLagMinutes !== 0
+				? `, detected lag: ${calibration.detectedLagMinutes > 0 ? '+' : ''}${calibration.detectedLagMinutes} min`
+				: '';
+
 		return {
 			success: true,
 			calibration,
-			message: `Auto-calibrated HVAC profile across ${calibration.matchedIntervals} matched 5-min intervals (overall confidence: ${calibration.overallConfidence}).`
+			message: `Auto-calibrated HVAC profile across ${calibration.matchedIntervals} matched 5-min intervals (overall confidence: ${calibration.overallConfidence}${lagSuffix}).`
 		};
 	},
 

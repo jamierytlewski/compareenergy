@@ -665,6 +665,32 @@ describe('energyAgent', () => {
 		expect(result.answer).toBe('Workers AI fallback answer.');
 	});
 
+	it('uses exact November 2025 and 2026 ranges for named-period comparisons', async () => {
+		const db = createAgentTestDb();
+		await seedEnergyFixture(db);
+		const runMock = vi
+			.fn()
+			.mockResolvedValueOnce({ response: JSON.stringify({ tools: [] }) })
+			.mockResolvedValueOnce({ response: 'Comparison complete.' });
+
+		await askEnergyAgent(
+			db,
+			userContext,
+			'Compare the bills across November 2025 and 2026, including temperature and usage.',
+			[],
+			{ aiBinding: { run: runMock } as unknown as Ai, now: fixedNow }
+		);
+
+		const synthCall = runMock.mock.calls[1][1] as {
+			messages: Array<{ role: string; content: string }>;
+		};
+		const contextMsg = synthCall.messages[synthCall.messages.length - 1].content;
+		expect(contextMsg).toContain('2025-11-01');
+		expect(contextMsg).toContain('2025-11-30');
+		expect(contextMsg).toContain('2026-11-01');
+		expect(contextMsg).toContain('2026-11-30');
+	});
+
 	it('throws a clear error when neither Gemini nor Workers AI is configured', async () => {
 		const db = createAgentTestDb();
 		await seedEnergyFixture(db);

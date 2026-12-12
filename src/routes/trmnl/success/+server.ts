@@ -1,5 +1,5 @@
 import { error as kitError, json } from '@sveltejs/kit';
-import { and, eq, isNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { trmnlDevicesTable } from '../../../db/schema';
 import { getDb } from '#lib/server/db.ts';
 import type { RequestHandler } from './$types';
@@ -16,31 +16,49 @@ export const POST: RequestHandler = async ({ request }) => {
 		throw kitError(401, 'Invalid Authorization header format');
 	}
 
-	let payload: { user?: { uuid?: string }; uuid?: string };
+	let payload: { user?: { uuid?: string }; user_uuid?: string; uuid?: string };
 	try {
-		payload = (await request.json()) as { user?: { uuid?: string }; uuid?: string };
+		payload = (await request.json()) as {
+			user?: { uuid?: string };
+			user_uuid?: string;
+			uuid?: string;
+		};
 	} catch {
 		throw kitError(400, 'Invalid JSON payload');
 	}
 
-	const uuid = payload?.user?.uuid || payload?.uuid;
+	const uuid = (payload?.user?.uuid || payload?.user_uuid || payload?.uuid)?.trim();
 	if (!uuid) {
 		throw kitError(400, 'Missing user UUID in payload');
 	}
 
 	const db = getDb();
-	let updated: { id: number }[];
+	const existingRows = await db
+		.select({ id: trmnlDevicesTable.id, uuid: trmnlDevicesTable.uuid })
+		.from(trmnlDevicesTable)
+		.where(eq(trmnlDevicesTable.trmnl_access_token, token))
+		.limit(1);
+
+	const existing = existingRows[0];
+	if (!existing) {
+		throw kitError(404, 'No matching TRMNL installation found for token');
+	}
+
+	if (existing.uuid === uuid) {
+		return json({ ok: true });
+	}
+	if (existing.uuid && existing.uuid !== uuid) {
+		throw kitError(409, 'UUID already linked');
+	}
+
 	try {
-		updated = await db
+		await db
 			.update(trmnlDevicesTable)
 			.set({
 				uuid,
 				updated_at: new Date().toISOString()
 			})
-			.where(and(eq(trmnlDevicesTable.trmnl_access_token, token), isNull(trmnlDevicesTable.uuid)))
-			.returning({
-				id: trmnlDevicesTable.id
-			});
+			.where(eq(trmnlDevicesTable.id, existing.id));
 	} catch (err: unknown) {
 		const message = err instanceof Error ? err.message : String(err);
 		const causeMessage =
@@ -49,10 +67,6 @@ export const POST: RequestHandler = async ({ request }) => {
 			throw kitError(409, 'UUID already linked');
 		}
 		throw err;
-	}
-
-	if (updated.length === 0) {
-		throw kitError(404, 'No matching TRMNL installation found for token');
 	}
 
 	return json({ ok: true });

@@ -168,6 +168,8 @@ function buildAgentSystemPrompt(site: Site): string {
 Rules:
 - Always call the read-only tools to inspect real numbers before answering quantitative questions.
 - Never invent or extrapolate figures that are not present in tool outputs.
+- Do not call the same tool repeatedly or continue collecting data once enough evidence is available. Call tools when needed, then synthesize the answer.
+- When comparing named periods, call tools with exact YYYY-MM-DD startDate/endDate values for each period.
 - Clearly distinguish between data sources when relevant: Enphase (microinverter solar), Tesla Powerwall (CT solar, grid, battery, home load), UtilityAPI / ${utilityLabel} (revenue-grade smart meter fwd/rev), and Ecobee (HVAC runtime & calibrated kWh).
 - Keep answers concise, well-structured in Markdown, with units (kWh, hrs, °F, USD $) clearly labeled.
 - If a provider has no data in the requested range, state that clearly and suggest connecting or syncing it under /settings/integrations.`;
@@ -235,6 +237,14 @@ const TOOL_DECLARATIONS: FunctionDeclaration[] = [
 				limit: {
 					type: Type.NUMBER,
 					description: 'Max number of recent utility bills to reconcile (1 to 12, default 6)'
+				},
+				startDate: {
+					type: Type.STRING,
+					description: 'Optional YYYY-MM-DD start date for bills that overlap this period'
+				},
+				endDate: {
+					type: Type.STRING,
+					description: 'Optional YYYY-MM-DD end date for bills that overlap this period'
 				}
 			}
 		}
@@ -773,22 +783,34 @@ export async function runGetBillsAndPayback(
 	prefetchedBillSiteId?: string
 ): Promise<BillsAndPaybackData> {
 	const limit = clampNumber(args.limit, 1, 12, 6);
+	const startDate = sanitizeDateArg(args.startDate);
+	const endDate = sanitizeDateArg(args.endDate);
 	const billSiteId = prefetchedBillSiteId ?? (await resolveBillSiteId(db, site));
+
+	const billScope = [
+		eq(utilityBillsTable.site_id, billSiteId),
+		or(
+			eq(utilityBillsTable.user_email, userContext.email),
+			sql`${utilityBillsTable.user_email} IS NULL`
+		)
+	];
+	if (startDate && endDate) {
+		billScope.push(
+			lte(utilityBillsTable.start_date, endDate),
+			gte(utilityBillsTable.end_date, startDate)
+		);
+	} else if (startDate) {
+		billScope.push(gte(utilityBillsTable.end_date, startDate));
+	} else if (endDate) {
+		billScope.push(lte(utilityBillsTable.start_date, endDate));
+	}
 
 	const [payback, bills] = await Promise.all([
 		getPaybackSummary(db, billSiteId, userContext.email),
 		db
 			.select()
 			.from(utilityBillsTable)
-			.where(
-				and(
-					eq(utilityBillsTable.site_id, billSiteId),
-					or(
-						eq(utilityBillsTable.user_email, userContext.email),
-						sql`${utilityBillsTable.user_email} IS NULL`
-					)
-				)
-			)
+			.where(and(...billScope))
 			.orderBy(desc(utilityBillsTable.start_date))
 			.limit(limit)
 	]);
@@ -948,25 +970,78 @@ function selectHeuristicTools(
 		{ name: 'getSiteOverview', args: {} }
 	];
 
+	const monthMap: Record<string, number> = {
+		january: 1,
+		february: 2,
+		march: 3,
+		april: 4,
+		may: 5,
+		june: 6,
+		july: 7,
+		august: 8,
+		september: 9,
+		october: 10,
+		november: 11,
+		december: 12
+	};
+	const namedMonthYears = new Set<string>();
+	for (const match of q.matchAll(
+		/\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(20\d{2})(?:\s+(?:and|to|-)\s+(20\d{2}))?/g
+	)) {
+		namedMonthYears.add(`${match[2]}-${String(monthMap[match[1]]).padStart(2, '0')}`);
+		if (match[3]) {
+			namedMonthYears.add(`${match[3]}-${String(monthMap[match[1]]).padStart(2, '0')}`);
+		}
+	}
+
 	if (
 		/compare|enphase|tesla|utility|consumers|meter|solar|grid|export|import|load|30 day|7 day|90 day|last month|week|year/.test(
 			q
 		)
 	) {
-		const range: ComparisonRange = /90|quarter/.test(q)
-			? '90d'
-			: /year|annual|ytd/.test(q)
-				? 'year'
-				: /7 day|week/.test(q)
-					? '7d'
-					: /all time|ever/.test(q)
-						? 'all'
-						: '30d';
-		plan.push({ name: 'compareEnergySources', args: { range } });
+		if (namedMonthYears.size > 0) {
+			for (const yearMonth of namedMonthYears) {
+				const [year, month] = yearMonth.split('-').map(Number);
+				const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+				plan.push({
+					name: 'compareEnergySources',
+					args: {
+						range: 'custom',
+						startDate: `${yearMonth}-01`,
+						endDate: `${yearMonth}-${String(lastDay).padStart(2, '0')}`
+					}
+				});
+			}
+		} else {
+			const range: ComparisonRange = /90|quarter/.test(q)
+				? '90d'
+				: /year|annual|ytd/.test(q)
+					? 'year'
+					: /7 day|week/.test(q)
+						? '7d'
+						: /all time|ever/.test(q)
+							? 'all'
+							: '30d';
+			plan.push({ name: 'compareEnergySources', args: { range } });
+		}
 	}
 
 	if (/hvac|ecobee|ac\b|air conditioning|cool|heat|furnace|thermostat|temp/.test(q)) {
-		plan.push({ name: 'getHvacInsights', args: {} });
+		if (namedMonthYears.size > 0) {
+			for (const yearMonth of namedMonthYears) {
+				const [year, month] = yearMonth.split('-').map(Number);
+				const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+				plan.push({
+					name: 'getHvacInsights',
+					args: {
+						startDate: `${yearMonth}-01`,
+						endDate: `${yearMonth}-${String(lastDay).padStart(2, '0')}`
+					}
+				});
+			}
+		} else {
+			plan.push({ name: 'getHvacInsights', args: {} });
+		}
 	}
 
 	if (
@@ -974,7 +1049,22 @@ function selectHeuristicTools(
 			q
 		)
 	) {
-		plan.push({ name: 'getBillsAndPayback', args: { limit: 6 } });
+		if (namedMonthYears.size > 0) {
+			for (const yearMonth of namedMonthYears) {
+				const [year, month] = yearMonth.split('-').map(Number);
+				const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+				plan.push({
+					name: 'getBillsAndPayback',
+					args: {
+						limit: 12,
+						startDate: `${yearMonth}-01`,
+						endDate: `${yearMonth}-${String(lastDay).padStart(2, '0')}`
+					}
+				});
+			}
+		} else {
+			plan.push({ name: 'getBillsAndPayback', args: { limit: 6 } });
+		}
 	}
 
 	if (/top|highest|most|best|worst|more than|above|exceed|peak day|which day/.test(q)) {
@@ -1073,8 +1163,12 @@ async function runGeminiAgent(
 
 		const rawCalls = response.functionCalls;
 		if (!rawCalls || rawCalls.length === 0) {
+			const answer = response.text?.trim();
+			if (!answer) {
+				throw new Error('Gemini returned no answer after evaluating the request.');
+			}
 			return {
-				answer: response.text?.trim() || 'I could not generate an answer from the site data.',
+				answer,
 				toolsUsed: Array.from(toolsUsed),
 				provider: 'gemini'
 			};
@@ -1118,6 +1212,14 @@ async function runGeminiAgent(
 	}
 
 	// Final synthesis turn without tools if MAX_TOOL_TURNS was reached
+	contents.push({
+		role: 'user',
+		parts: [
+			{
+				text: 'Use the tool results already collected to answer the original question now. Do not request additional tools.'
+			}
+		]
+	});
 	const finalResponse = await ai.models.generateContent({
 		model: 'gemini-3.8-flash',
 		contents,
@@ -1127,10 +1229,13 @@ async function runGeminiAgent(
 		}
 	});
 
+	const finalAnswer = finalResponse.text?.trim();
+	if (!finalAnswer) {
+		throw new Error('Gemini returned no final synthesis after tool calls.');
+	}
+
 	return {
-		answer:
-			finalResponse.text?.trim() ||
-			'I gathered the site telemetry, but could not produce a final summary.',
+		answer: finalAnswer,
 		toolsUsed: Array.from(toolsUsed),
 		provider: 'gemini'
 	};

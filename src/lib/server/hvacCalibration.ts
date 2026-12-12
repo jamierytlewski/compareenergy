@@ -1,9 +1,13 @@
-import { and, eq, gte, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
 import { ecobeeRuntimeIntervalsTable, energyTable } from '../../db/schema';
 import type { AppDb } from './db';
 import { toSiteLocalBucket5Min } from './timezone';
 
 export type CalibrationConfidence = 'high' | 'medium' | 'low';
+
+export interface HvacCalibrationOptions {
+	auxIsGas?: boolean;
+}
 
 export interface HvacCalibrationStageResult {
 	kw: number | null;
@@ -17,6 +21,7 @@ export interface HvacCalibrationResult {
 	thermostatId: string;
 	matchedIntervals: number;
 	idleBaselineIntervals: number;
+	detectedLagMinutes?: number;
 	cool_stage1_kw: number | null;
 	cool_stage2_kw: number | null;
 	heat_stage1_kw: number | null;
@@ -150,6 +155,175 @@ function estimateStageFromDeltas(
 	};
 }
 
+interface DateRange {
+	start: string; // YYYY-MM-DD
+	end: string; // YYYY-MM-DD
+}
+
+interface ParsedEcobeeRow {
+	bucketKey: string;
+	compCool1Sec: number;
+	compCool2Sec: number;
+	compHeat1Sec: number;
+	compHeat2Sec: number;
+	auxHeat1Sec: number;
+	fanSec: number;
+}
+
+interface TeslaBucketEntry {
+	totalLoadKw: number;
+	epochMs: number;
+	localHour: number;
+	intervalSec: number;
+}
+
+function shiftDateStr(dateStr: string, deltaDays: number): string {
+	const d = new Date(`${dateStr}T12:00:00.000Z`);
+	d.setUTCDate(d.getUTCDate() + deltaDays);
+	return d.toISOString().slice(0, 10);
+}
+
+function mergeDateRanges(ranges: DateRange[]): DateRange[] {
+	if (ranges.length === 0) return [];
+	const sorted = [...ranges].sort((a, b) => a.start.localeCompare(b.start));
+	const merged: DateRange[] = [{ ...sorted[0] }];
+	for (let i = 1; i < sorted.length; i++) {
+		const curr = sorted[i];
+		const prev = merged[merged.length - 1];
+		// Merge if overlapping or adjacent (<= 1 day gap)
+		if (curr.start <= shiftDateStr(prev.end, 1)) {
+			if (curr.end > prev.end) {
+				prev.end = curr.end;
+			}
+		} else {
+			merged.push({ ...curr });
+		}
+	}
+	return merged;
+}
+
+function shiftWallClockBucketKey(bucketKey: string, offsetBuckets: number): string {
+	const m = bucketKey.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+	if (!m) return bucketKey;
+	const utcMs =
+		Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])) +
+		offsetBuckets * 300_000;
+	const shifted = new Date(utcMs);
+	const yyyy = shifted.getUTCFullYear();
+	const mm = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+	const dd = String(shifted.getUTCDate()).padStart(2, '0');
+	const hh = String(shifted.getUTCHours()).padStart(2, '0');
+	const min = String(shifted.getUTCMinutes()).padStart(2, '0');
+	return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+}
+
+function pearsonCorrelation(xs: number[], ys: number[]): number | null {
+	const n = xs.length;
+	if (n < 10) return null;
+	let sumX = 0;
+	let sumY = 0;
+	for (let i = 0; i < n; i++) {
+		sumX += xs[i];
+		sumY += ys[i];
+	}
+	const meanX = sumX / n;
+	const meanY = sumY / n;
+	let num = 0;
+	let varX = 0;
+	let varY = 0;
+	for (let i = 0; i < n; i++) {
+		const dx = xs[i] - meanX;
+		const dy = ys[i] - meanY;
+		num += dx * dy;
+		varX += dx * dx;
+		varY += dy * dy;
+	}
+	if (varX <= 0 || varY <= 0) return null;
+	return num / Math.sqrt(varX * varY);
+}
+
+function detectOptimalLagBuckets(
+	parsedEcobee: ParsedEcobeeRow[],
+	lookupTesla: (bucketKey: string, offsetBuckets: number) => TeslaBucketEntry | undefined,
+	auxIsGas: boolean
+): number {
+	const compressorActiveCount = parsedEcobee.filter(
+		(r) => r.compCool1Sec + r.compCool2Sec + r.compHeat1Sec + r.compHeat2Sec > 0
+	).length;
+	const hasFanOnly = parsedEcobee.some(
+		(r) =>
+			r.fanSec > 0 &&
+			r.compCool1Sec === 0 &&
+			r.compCool2Sec === 0 &&
+			r.compHeat1Sec === 0 &&
+			r.compHeat2Sec === 0 &&
+			r.auxHeat1Sec === 0
+	);
+
+	let dutyMode: 'compressor' | 'fan' | null = null;
+	if (compressorActiveCount >= 5) {
+		dutyMode = 'compressor';
+	} else if (auxIsGas || hasFanOnly) {
+		dutyMode = 'fan';
+	}
+	if (!dutyMode) return 0;
+
+	const getDuty = (r: ParsedEcobeeRow): number =>
+		dutyMode === 'compressor'
+			? Math.min(1, (r.compCool1Sec + r.compCool2Sec + r.compHeat1Sec + r.compHeat2Sec) / 300)
+			: Math.min(1, r.fanSec / 300);
+
+	const offsets = [-2, -1, 0, 1, 2];
+	let baseActivePairs = 0;
+	const scores: Array<{ offset: number; r: number }> = [];
+
+	// Evaluate offset 0 first to record baseline active pair count
+	const evaluateOffset = (offset: number) => {
+		const xs: number[] = [];
+		const ys: number[] = [];
+		let activeCount = 0;
+		for (const row of parsedEcobee) {
+			const tesla = lookupTesla(row.bucketKey, offset);
+			if (!tesla) continue;
+			const duty = getDuty(row);
+			xs.push(duty);
+			ys.push(tesla.totalLoadKw);
+			if (duty > 0) activeCount++;
+		}
+		return { xs, ys, activeCount };
+	};
+
+	const zeroEval = evaluateOffset(0);
+	baseActivePairs = zeroEval.activeCount;
+	const zeroR = pearsonCorrelation(zeroEval.xs, zeroEval.ys);
+	if (zeroR !== null) {
+		scores.push({ offset: 0, r: zeroR });
+	}
+
+	for (const offset of offsets) {
+		if (offset === 0) continue;
+		const ev = evaluateOffset(offset);
+		if (ev.activeCount < baseActivePairs * 0.5) continue;
+		const r = pearsonCorrelation(ev.xs, ev.ys);
+		if (r !== null) {
+			scores.push({ offset, r });
+		}
+	}
+
+	const valid = scores.filter((s) => s.r > 0.15);
+	if (valid.length === 0) return 0;
+
+	let maxR = -Infinity;
+	for (const s of valid) {
+		if (s.r > maxR) maxR = s.r;
+	}
+
+	// Tie-break within 0.015 in favor of smaller |offset|
+	const tied = valid.filter((s) => maxR - s.r <= 0.015);
+	tied.sort((a, b) => Math.abs(a.offset) - Math.abs(b.offset) || b.r - a.r);
+	return tied[0].offset;
+}
+
 /**
  * Calibrates real-world HVAC equipment power draw (`cool_stage1_kw`, `cool_stage2_kw`,
  * `heat_stage1_kw`, and `fan_kw`) by aligning 5-minute Ecobee runtime intervals with
@@ -160,34 +334,128 @@ export async function calibrateHvacWattageFromTesla(
 	siteId: string,
 	teslaSiteId: string,
 	thermostatId: string,
-	timeZone = 'America/Detroit'
+	timeZone = 'America/Detroit',
+	options: HvacCalibrationOptions = {}
 ): Promise<HvacCalibrationResult> {
-	// Bound scan to the most recent 120 days of telemetry to fit Worker CPU/memory limits
-	const latestRows = await db
-		.select({ maxTs: sql<string | null>`MAX(${ecobeeRuntimeIntervalsTable.timestamp})` })
-		.from(ecobeeRuntimeIntervalsTable)
-		.where(
-			and(
-				eq(ecobeeRuntimeIntervalsTable.thermostat_id, thermostatId),
-				or(
-					eq(ecobeeRuntimeIntervalsTable.site_id, siteId),
-					isNull(ecobeeRuntimeIntervalsTable.site_id)
+	const emptyResult: HvacCalibrationResult = {
+		siteId,
+		teslaSiteId,
+		thermostatId,
+		matchedIntervals: 0,
+		idleBaselineIntervals: 0,
+		detectedLagMinutes: 0,
+		cool_stage1_kw: null,
+		cool_stage2_kw: null,
+		heat_stage1_kw: null,
+		fan_kw: null,
+		stages: {
+			cool_stage1: { kw: null, samples: 0, confidence: 'low' },
+			cool_stage2: { kw: null, samples: 0, confidence: 'low' },
+			heat_stage1: { kw: null, samples: 0, confidence: 'low' },
+			fan: { kw: null, samples: 0, confidence: 'low' }
+		},
+		overallConfidence: 'low'
+	};
+
+	const ecobeeScope = and(
+		eq(ecobeeRuntimeIntervalsTable.thermostat_id, thermostatId),
+		or(eq(ecobeeRuntimeIntervalsTable.site_id, siteId), isNull(ecobeeRuntimeIntervalsTable.site_id))
+	);
+
+	// Bound scan to season-aware windows (latest 120 days + latest cooling/heating seasons if outside)
+	const [latestOverall, latestCool, latestHeat] = await Promise.all([
+		db
+			.select({ maxTs: sql<string | null>`MAX(${ecobeeRuntimeIntervalsTable.timestamp})` })
+			.from(ecobeeRuntimeIntervalsTable)
+			.where(ecobeeScope),
+		db
+			.select({ maxTs: sql<string | null>`MAX(${ecobeeRuntimeIntervalsTable.timestamp})` })
+			.from(ecobeeRuntimeIntervalsTable)
+			.where(
+				and(
+					ecobeeScope,
+					or(
+						eq(ecobeeRuntimeIntervalsTable.comp_cool_1_sec, 300),
+						eq(ecobeeRuntimeIntervalsTable.comp_cool_2_sec, 300)
+					)
+				)
+			),
+		db
+			.select({ maxTs: sql<string | null>`MAX(${ecobeeRuntimeIntervalsTable.timestamp})` })
+			.from(ecobeeRuntimeIntervalsTable)
+			.where(
+				and(
+					ecobeeScope,
+					or(
+						eq(ecobeeRuntimeIntervalsTable.comp_heat_1_sec, 300),
+						eq(ecobeeRuntimeIntervalsTable.aux_heat_1_sec, 300)
+					)
 				)
 			)
-		);
+	]);
 
-	const maxTs = latestRows[0]?.maxTs;
-	let ecobeeCutoffStr: string | null = null;
-	let teslaCutoffStr: string | null = null;
-	if (maxTs && /^\d{4}-\d{2}-\d{2}/.test(maxTs)) {
-		const ecoCutoff = new Date(`${maxTs.slice(0, 10)}T12:00:00.000Z`);
-		ecoCutoff.setUTCDate(ecoCutoff.getUTCDate() - 120);
-		ecobeeCutoffStr = ecoCutoff.toISOString().slice(0, 10);
-
-		const teslaCutoff = new Date(ecoCutoff);
-		teslaCutoff.setUTCDate(teslaCutoff.getUTCDate() - 1);
-		teslaCutoffStr = teslaCutoff.toISOString().slice(0, 10);
+	const maxOverallTs = latestOverall[0]?.maxTs;
+	if (!maxOverallTs || !/^\d{4}-\d{2}-\d{2}/.test(maxOverallTs)) {
+		return emptyResult;
 	}
+
+	const maxOverallDate = maxOverallTs.slice(0, 10);
+	const primaryStart = shiftDateStr(maxOverallDate, -120);
+	const rawRanges: DateRange[] = [{ start: primaryStart, end: maxOverallDate }];
+
+	const maxCoolTs = latestCool[0]?.maxTs;
+	if (maxCoolTs && /^\d{4}-\d{2}-\d{2}/.test(maxCoolTs)) {
+		const maxCoolDate = maxCoolTs.slice(0, 10);
+		if (maxCoolDate < primaryStart) {
+			rawRanges.push({ start: shiftDateStr(maxCoolDate, -60), end: maxCoolDate });
+		}
+	}
+
+	const maxHeatTs = latestHeat[0]?.maxTs;
+	if (maxHeatTs && /^\d{4}-\d{2}-\d{2}/.test(maxHeatTs)) {
+		const maxHeatDate = maxHeatTs.slice(0, 10);
+		if (maxHeatDate < primaryStart) {
+			rawRanges.push({ start: shiftDateStr(maxHeatDate, -60), end: maxHeatDate });
+		}
+	}
+
+	const ecobeeRanges = mergeDateRanges(rawRanges);
+	const teslaRanges = mergeDateRanges(
+		ecobeeRanges.map((r) => ({
+			start: shiftDateStr(r.start, -1),
+			end: shiftDateStr(r.end, 1)
+		}))
+	);
+
+	const ecobeeRangeWhere =
+		ecobeeRanges.length === 1
+			? and(
+					gte(ecobeeRuntimeIntervalsTable.timestamp, ecobeeRanges[0].start),
+					lte(ecobeeRuntimeIntervalsTable.timestamp, `${ecobeeRanges[0].end}T23:59:59`)
+				)
+			: or(
+					...ecobeeRanges.map((r) =>
+						and(
+							gte(ecobeeRuntimeIntervalsTable.timestamp, r.start),
+							lte(ecobeeRuntimeIntervalsTable.timestamp, `${r.end}T23:59:59`)
+						)
+					)
+				);
+
+	const teslaRangeWhere =
+		teslaRanges.length === 1
+			? and(
+					gte(energyTable.timestamp, teslaRanges[0].start),
+					lte(energyTable.timestamp, `${teslaRanges[0].end}T23:59:59`)
+				)
+			: or(
+					...teslaRanges.map((r) =>
+						and(
+							gte(energyTable.timestamp, r.start),
+							lte(energyTable.timestamp, `${r.end}T23:59:59`)
+						)
+					)
+				);
 
 	const [ecobeeRows, teslaRows] = await Promise.all([
 		db
@@ -201,24 +469,7 @@ export async function calibrateHvacWattageFromTesla(
 				fan_sec: ecobeeRuntimeIntervalsTable.fan_sec
 			})
 			.from(ecobeeRuntimeIntervalsTable)
-			.where(
-				ecobeeCutoffStr
-					? and(
-							eq(ecobeeRuntimeIntervalsTable.thermostat_id, thermostatId),
-							or(
-								eq(ecobeeRuntimeIntervalsTable.site_id, siteId),
-								isNull(ecobeeRuntimeIntervalsTable.site_id)
-							),
-							gte(ecobeeRuntimeIntervalsTable.timestamp, ecobeeCutoffStr)
-						)
-					: and(
-							eq(ecobeeRuntimeIntervalsTable.thermostat_id, thermostatId),
-							or(
-								eq(ecobeeRuntimeIntervalsTable.site_id, siteId),
-								isNull(ecobeeRuntimeIntervalsTable.site_id)
-							)
-						)
-			),
+			.where(and(ecobeeScope, ecobeeRangeWhere)),
 		db
 			.select({
 				timestamp: energyTable.timestamp,
@@ -228,11 +479,7 @@ export async function calibrateHvacWattageFromTesla(
 				consumer_energy_imported_from_generator: energyTable.consumer_energy_imported_from_generator
 			})
 			.from(energyTable)
-			.where(
-				teslaCutoffStr
-					? and(eq(energyTable.site_id, teslaSiteId), gte(energyTable.timestamp, teslaCutoffStr))
-					: eq(energyTable.site_id, teslaSiteId)
-			)
+			.where(and(eq(energyTable.site_id, teslaSiteId), teslaRangeWhere))
 	]);
 
 	const parsedTesla: Array<{
@@ -262,10 +509,8 @@ export async function calibrateHvacWattageFromTesla(
 
 	parsedTesla.sort((a, b) => a.epochMs - b.epochMs);
 
-	const teslaByBucket = new Map<
-		string,
-		{ totalLoadKw: number; epochMs: number; localHour: number }
-	>();
+	const teslaByBucket = new Map<string, TeslaBucketEntry>();
+	const teslaByEpoch5Min = new Map<number, TeslaBucketEntry>();
 
 	for (let i = 0; i < parsedTesla.length; i++) {
 		const curr = parsedTesla[i];
@@ -287,25 +532,39 @@ export async function calibrateHvacWattageFromTesla(
 		if (spacingSec > 1800) continue;
 		const intervalSec = spacingSec > 600 ? spacingSec : 300;
 		const totalLoadKw = (curr.totalWh / 1000) * (3600 / intervalSec);
-		teslaByBucket.set(curr.bucketKey, {
+		const entry: TeslaBucketEntry = {
 			totalLoadKw,
 			epochMs: curr.epochMs,
-			localHour: curr.localHour
-		});
+			localHour: curr.localHour,
+			intervalSec
+		};
+		teslaByBucket.set(curr.bucketKey, entry);
+		teslaByEpoch5Min.set(Math.round(curr.epochMs / 300_000) * 300_000, entry);
 	}
 
-	const aligned: AlignedInterval[] = [];
+	const lookupTeslaForEcobee = (
+		ecoBucketKey: string,
+		offsetBuckets: number
+	): TeslaBucketEntry | undefined => {
+		if (offsetBuckets === 0) {
+			return teslaByBucket.get(ecoBucketKey);
+		}
+		const base = teslaByBucket.get(ecoBucketKey);
+		if (base) {
+			if (base.intervalSec > 600) return undefined;
+			const targetEpoch = Math.round(base.epochMs / 300_000) * 300_000 + offsetBuckets * 300_000;
+			return teslaByEpoch5Min.get(targetEpoch);
+		}
+		const shifted = teslaByBucket.get(shiftWallClockBucketKey(ecoBucketKey, offsetBuckets));
+		return shifted && shifted.intervalSec <= 600 ? shifted : undefined;
+	};
+
+	const parsedEcobee: ParsedEcobeeRow[] = [];
 	for (const eco of ecobeeRows) {
 		const bucket = toSiteLocalBucket5Min(eco.timestamp, timeZone);
 		if (!bucket) continue;
-		const tesla = teslaByBucket.get(bucket.bucketKey);
-		if (!tesla) continue;
-
-		aligned.push({
+		parsedEcobee.push({
 			bucketKey: bucket.bucketKey,
-			epochMs: tesla.epochMs,
-			localHour: tesla.localHour,
-			totalLoadKw: tesla.totalLoadKw,
 			compCool1Sec: eco.comp_cool_1_sec,
 			compCool2Sec: eco.comp_cool_2_sec,
 			compHeat1Sec: eco.comp_heat_1_sec,
@@ -315,33 +574,106 @@ export async function calibrateHvacWattageFromTesla(
 		});
 	}
 
-	const idleIntervals = aligned.filter(isIdleInterval).sort((a, b) => a.epochMs - b.epochMs);
+	const auxIsGas = options.auxIsGas === true;
+	const detectedLagBuckets = detectOptimalLagBuckets(parsedEcobee, lookupTeslaForEcobee, auxIsGas);
 
-	// 1. Estimate blower fan kW from fan-only 300s intervals
+	const aligned: AlignedInterval[] = [];
+	for (const eco of parsedEcobee) {
+		const tesla = lookupTeslaForEcobee(eco.bucketKey, detectedLagBuckets);
+		if (!tesla) continue;
+
+		aligned.push({
+			bucketKey: eco.bucketKey,
+			epochMs: tesla.epochMs,
+			localHour: tesla.localHour,
+			totalLoadKw: tesla.totalLoadKw,
+			compCool1Sec: eco.compCool1Sec,
+			compCool2Sec: eco.compCool2Sec,
+			compHeat1Sec: eco.compHeat1Sec,
+			compHeat2Sec: eco.compHeat2Sec,
+			auxHeat1Sec: eco.auxHeat1Sec,
+			fanSec: eco.fanSec
+		});
+	}
+
+	aligned.sort((a, b) => a.epochMs - b.epochMs);
+
+	// Exclude idle boundary intervals adjacent (<= 5 min) to active HVAC runtime to prevent tail bleed
+	const allIdle = aligned.filter(isIdleInterval);
+	const bufferedIdle: AlignedInterval[] = [];
+	for (let i = 0; i < aligned.length; i++) {
+		const row = aligned[i];
+		if (!isIdleInterval(row)) continue;
+
+		let nearActive = false;
+		for (let j = i - 1; j >= 0 && row.epochMs - aligned[j].epochMs <= 300_000; j--) {
+			if (!isIdleInterval(aligned[j])) {
+				nearActive = true;
+				break;
+			}
+		}
+		if (!nearActive) {
+			for (let j = i + 1; j < aligned.length && aligned[j].epochMs - row.epochMs <= 300_000; j++) {
+				if (!isIdleInterval(aligned[j])) {
+					nearActive = true;
+					break;
+				}
+			}
+		}
+		if (!nearActive) {
+			bufferedIdle.push(row);
+		}
+	}
+	const idleIntervals = bufferedIdle.length > 0 ? bufferedIdle : allIdle;
+
+	// 1. Estimate blower fan kW from fan-only 300s intervals (and gas-furnace aux heat blower runs)
 	const fanDeltas: Array<{ deltaKw: number; isLowVariance: boolean; isOvernight: boolean }> = [];
+	const gasAuxFanDeltas: Array<{ deltaKw: number; isLowVariance: boolean; isOvernight: boolean }> =
+		[];
 	for (const row of aligned) {
-		if (
+		const isStrictFanOnly =
 			row.fanSec === 300 &&
 			row.compCool1Sec === 0 &&
 			row.compCool2Sec === 0 &&
 			row.compHeat1Sec === 0 &&
 			row.compHeat2Sec === 0 &&
-			row.auxHeat1Sec === 0
-		) {
-			const baseline = findNearbyBaselineKw(row, idleIntervals);
-			if (!baseline) continue;
-			const delta = row.totalLoadKw - baseline.baselineKw;
-			if (delta > 0.05 && delta < 3.0) {
-				fanDeltas.push({
-					deltaKw: delta,
-					isLowVariance: baseline.isLowVariance,
-					isOvernight: baseline.isOvernight
-				});
+			row.auxHeat1Sec === 0;
+		const isGasAuxFan =
+			auxIsGas &&
+			row.fanSec === 300 &&
+			row.auxHeat1Sec === 300 &&
+			row.compCool1Sec === 0 &&
+			row.compCool2Sec === 0 &&
+			row.compHeat1Sec === 0 &&
+			row.compHeat2Sec === 0;
+
+		if (!isStrictFanOnly && !isGasAuxFan) continue;
+
+		const baseline = findNearbyBaselineKw(row, idleIntervals);
+		if (!baseline) continue;
+		const delta = row.totalLoadKw - baseline.baselineKw;
+		if (delta > 0.05 && delta < 3.0) {
+			const candidate = {
+				deltaKw: delta,
+				isLowVariance: baseline.isLowVariance,
+				isOvernight: baseline.isOvernight
+			};
+			if (isStrictFanOnly) {
+				fanDeltas.push(candidate);
+			} else {
+				gasAuxFanDeltas.push(candidate);
 			}
 		}
 	}
 
-	const fanStage = estimateStageFromDeltas(fanDeltas);
+	const combinedFanDeltas =
+		fanDeltas.length >= 5
+			? fanDeltas
+			: auxIsGas && gasAuxFanDeltas.length > 0
+				? [...fanDeltas, ...gasAuxFanDeltas]
+				: fanDeltas;
+
+	const fanStage = estimateStageFromDeltas(combinedFanDeltas);
 	const fanKwForSubtraction = fanStage.kw ?? 0.4;
 
 	// 2. Estimate Cool Stage 1, Cool Stage 2, Heat Stage 1 (subtracting blower fan contribution)
@@ -415,6 +747,7 @@ export async function calibrateHvacWattageFromTesla(
 		thermostatId,
 		matchedIntervals: aligned.length,
 		idleBaselineIntervals: idleIntervals.length,
+		detectedLagMinutes: detectedLagBuckets * 5,
 		cool_stage1_kw: cool1Stage.kw,
 		cool_stage2_kw: cool2Stage.kw,
 		heat_stage1_kw: heat1Stage.kw,

@@ -14,8 +14,12 @@ export const POST: RequestHandler = async ({ request }) => {
 
 	let uuid: string | undefined;
 	try {
-		const payload = (await request.json()) as { user?: { uuid?: string }; uuid?: string };
-		uuid = payload?.user?.uuid || payload?.uuid;
+		const payload = (await request.json()) as {
+			user?: { uuid?: string };
+			user_uuid?: string;
+			uuid?: string;
+		};
+		uuid = payload?.user?.uuid || payload?.user_uuid || payload?.uuid;
 	} catch {
 		// Body might be empty
 	}

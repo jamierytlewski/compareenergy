@@ -61,6 +61,22 @@
 		<div role="status" aria-live="polite" class="gw-alert gw-alert-ok">{form.message}</div>
 	{/if}
 
+	{#if data.linkedDevices && data.linkedDevices.length > 1}
+		<div class="flex flex-wrap items-center gap-2">
+			<span class="text-xs font-semibold text-[var(--color-ink-muted)]">Linked Displays:</span>
+			{#each data.linkedDevices as d (d.id)}
+				{#if d.uuid}
+					<a
+						href={`/trmnl/settings?uuid=${encodeURIComponent(d.uuid)}`}
+						class="gw-badge {uuid === d.uuid ? 'gw-badge-grid' : 'gw-badge-neutral'} gw-mono"
+					>
+						{d.instance_label || d.uuid.slice(0, 8)}
+					</a>
+				{/if}
+			{/each}
+		</div>
+	{/if}
+
 	{#if data.requiresAuth}
 		<section class="gw-panel">
 			<div class="gw-panel-header">
@@ -77,24 +93,28 @@
 			</div>
 		</section>
 	{:else if !data.device}
-		<div class="gw-alert gw-alert-warn">
-			<div>
-				{#if uuid}
-					No TRMNL device found for UUID <code class="gw-mono">{uuid}</code>. Reinstall the
-					CompareEnergy plugin from your TRMNL dashboard to provision this device, or use the TRMNL
-					Recipe Polling API below.
-				{:else}
-					No TRMNL device UUID was provided in the URL. Open this page from your TRMNL plugin
-					settings (<code class="gw-mono">?uuid=...</code>) to configure a managed device, or use
-					the TRMNL Recipe Polling Endpoint below.
-				{/if}
+		{#if data.jwtError}
+			<div role="alert" class="gw-alert gw-alert-danger">{data.jwtError}</div>
+		{:else}
+			<div class="gw-alert gw-alert-warn">
+				<div>
+					{#if uuid}
+						No TRMNL device found for UUID <code class="gw-mono">{uuid}</code>. Reinstall the
+						CompareEnergy plugin from your TRMNL dashboard to provision this device, or use the
+						TRMNL Recipe Polling API below.
+					{:else}
+						No TRMNL device UUID was provided in the URL. Open this page from your TRMNL plugin
+						settings (<code class="gw-mono">?uuid=...</code>) to configure a managed device, or use
+						the TRMNL Recipe Polling Endpoint below.
+					{/if}
+				</div>
 			</div>
-		</div>
+		{/if}
 	{:else}
 		<section class="gw-panel">
 			<div class="gw-panel-header">
 				<h2 class="gw-h2">1. Tesla Powerwall Connection</h2>
-				<span class="gw-badge {data.device.energy_site_id ? 'gw-badge-battery' : 'gw-badge-warn'}">
+				<span class="gw-badge {data.device.energy_site_id ? 'gw-badge-tesla' : 'gw-badge-warn'}">
 					{data.device.energy_site_id ? 'Streaming' : 'Pending'}
 				</span>
 			</div>

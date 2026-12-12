@@ -1,14 +1,23 @@
 import { env } from 'cloudflare:workers';
 import { error, fail } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
-import { trmnlDevicesTable } from '../../../db/schema';
+import { and, desc, eq } from 'drizzle-orm';
+import { sitesTable, trmnlDevicesTable, userEnergySitesTable } from '../../../db/schema';
 import { getDb } from '#lib/server/db.ts';
-import { logError } from '#lib/server/log.ts';
+import { logError, logWarn } from '#lib/server/log.ts';
 import { isHttpsOrigin, parseOriginList, resolveRequestOrigin } from '#lib/server/origin.ts';
+import { verifyTrmnlManagementJwt } from '#lib/server/trmnlJwt.ts';
 import { isJwtExpiringSoon } from '#lib/jwt.ts';
 import { refreshTeslaToken } from '#lib/tesla.ts';
 import { normalizeViewMode } from '#lib/trmnlMarkup.ts';
 import type { Actions, PageServerLoad } from './$types';
+
+export interface LinkedTrmnlDeviceSummary {
+	id: number;
+	uuid: string | null;
+	view_mode: string;
+	instance_label: string | null;
+	energy_site_id: string | null;
+}
 
 function getFormText(formData: FormData, key: string, fallback = ''): string {
 	const value = formData.get(key);
@@ -16,25 +25,30 @@ function getFormText(formData: FormData, key: string, fallback = ''): string {
 }
 
 export const load: PageServerLoad = async ({ url, request, cookies, locals }) => {
-	const uuid = url.searchParams.get('uuid');
+	const uuidParam = url.searchParams.get('uuid')?.trim() || '';
+	const jwtParam = url.searchParams.get('jwt')?.trim() || '';
 	const teslaClientId = env.CLIENT_ID || env.TESLA_CLIENT_ID || '';
 
-	if (!uuid) {
-		return {
-			requiresAuth: false,
-			loginUrl: null,
-			device: null,
-			teslaClientId,
-			defaultInstanceLabel: url.hostname,
-			signedInEmail: locals.user?.email ?? null
-		};
-	}
-
 	if (!locals.user) {
+		if (!uuidParam) {
+			return {
+				requiresAuth: false,
+				loginUrl: null,
+				device: null,
+				linkedDevices: [] as LinkedTrmnlDeviceSummary[],
+				jwtError: null as string | null,
+				teslaClientId,
+				defaultInstanceLabel: url.hostname,
+				signedInEmail: null
+			};
+		}
+
 		return {
 			requiresAuth: true,
 			loginUrl: `/login?redirect=${encodeURIComponent(url.pathname + url.search)}`,
 			device: null,
+			linkedDevices: [] as LinkedTrmnlDeviceSummary[],
+			jwtError: null as string | null,
 			teslaClientId,
 			defaultInstanceLabel: url.hostname,
 			signedInEmail: null
@@ -42,19 +56,42 @@ export const load: PageServerLoad = async ({ url, request, cookies, locals }) =>
 	}
 
 	const db = getDb();
-	const rows = await db
-		.select()
+	const linkedDevices = await db
+		.select({
+			id: trmnlDevicesTable.id,
+			uuid: trmnlDevicesTable.uuid,
+			view_mode: trmnlDevicesTable.view_mode,
+			instance_label: trmnlDevicesTable.instance_label,
+			energy_site_id: trmnlDevicesTable.energy_site_id
+		})
 		.from(trmnlDevicesTable)
-		.where(eq(trmnlDevicesTable.uuid, uuid))
-		.limit(1);
+		.where(eq(trmnlDevicesTable.user_id, locals.user.id))
+		.orderBy(desc(trmnlDevicesTable.updated_at));
 
-	const device = rows[0] ?? null;
+	let device: typeof trmnlDevicesTable.$inferSelect | null = null;
+	if (uuidParam) {
+		const rows = await db
+			.select()
+			.from(trmnlDevicesTable)
+			.where(eq(trmnlDevicesTable.uuid, uuidParam))
+			.limit(1);
+		device = rows[0] ?? null;
+	} else if (linkedDevices.length > 0) {
+		const rows = await db
+			.select()
+			.from(trmnlDevicesTable)
+			.where(eq(trmnlDevicesTable.id, linkedDevices[0].id))
+			.limit(1);
+		device = rows[0] ?? null;
+	}
 
 	if (!device) {
 		return {
 			requiresAuth: false,
 			loginUrl: null,
 			device: null,
+			linkedDevices,
+			jwtError: null as string | null,
 			teslaClientId,
 			defaultInstanceLabel: url.hostname,
 			signedInEmail: locals.user.email
@@ -65,18 +102,99 @@ export const load: PageServerLoad = async ({ url, request, cookies, locals }) =>
 		throw error(403, 'Forbidden: you do not own this TRMNL device');
 	}
 
-	// Claim unlinked device for the authenticated user
+	const effectiveUuid = device.uuid || uuidParam;
+
+	// Claim unlinked device for the authenticated user only after verifying TRMNL management JWT
+	// (or matching an already-owned Tesla site when no JWT is present on private/self-hosted setups).
 	if (!device.user_id) {
+		let authorizedToClaim = false;
+		let claimError: string | null = null;
+
+		if (jwtParam && effectiveUuid) {
+			const jwtResult = await verifyTrmnlManagementJwt(jwtParam, {
+				expectedUuid: effectiveUuid,
+				expectedAudience: env.TRMNL_CLIENT_ID || null
+			});
+			if (jwtResult.valid) {
+				authorizedToClaim = true;
+			} else {
+				logWarn('trmnl_settings_jwt_invalid', {
+					uuid: effectiveUuid,
+					reason: jwtResult.reason
+				});
+				claimError =
+					'Invalid or expired TRMNL authorization link. Open this page again from your TRMNL plugin settings.';
+			}
+		} else if (!env.TRMNL_CLIENT_ID) {
+			authorizedToClaim = true;
+		} else if (device.energy_site_id) {
+			const [ownedSite, legacyOwnedSite] = await Promise.all([
+				db
+					.select({ id: sitesTable.id })
+					.from(sitesTable)
+					.where(
+						and(
+							eq(sitesTable.user_id, locals.user.id),
+							eq(sitesTable.tesla_site_id, device.energy_site_id)
+						)
+					)
+					.limit(1),
+				db
+					.select({ id: userEnergySitesTable.id })
+					.from(userEnergySitesTable)
+					.where(
+						and(
+							eq(userEnergySitesTable.user_email, locals.user.email),
+							eq(userEnergySitesTable.site_id, device.energy_site_id)
+						)
+					)
+					.limit(1)
+			]);
+			if (ownedSite.length > 0 || legacyOwnedSite.length > 0) {
+				authorizedToClaim = true;
+			} else {
+				claimError =
+					'Open this page from your TRMNL plugin settings (with a valid signed link) to claim an unlinked device.';
+			}
+		} else {
+			claimError =
+				'Open this page from your TRMNL plugin settings (with a valid signed link) to claim an unlinked device.';
+		}
+
+		if (!authorizedToClaim) {
+			return {
+				requiresAuth: false,
+				loginUrl: null,
+				device: null,
+				linkedDevices,
+				jwtError: claimError,
+				teslaClientId,
+				defaultInstanceLabel: url.hostname,
+				signedInEmail: locals.user.email
+			};
+		}
+
+		const nowIso = new Date().toISOString();
 		await db
 			.update(trmnlDevicesTable)
 			.set({
 				user_id: locals.user.id,
 				user_email: locals.user.email,
-				updated_at: new Date().toISOString()
+				updated_at: nowIso
 			})
 			.where(eq(trmnlDevicesTable.id, device.id));
 		device.user_id = locals.user.id;
 		device.user_email = locals.user.email;
+
+		if (!linkedDevices.some((d) => d.id === device.id)) {
+			linkedDevices.unshift({
+				id: device.id,
+				uuid: device.uuid,
+				view_mode: device.view_mode,
+				instance_label: device.instance_label,
+				energy_site_id: device.energy_site_id
+			});
+		}
 	}
 
 	const origin = resolveRequestOrigin(
@@ -88,7 +206,7 @@ export const load: PageServerLoad = async ({ url, request, cookies, locals }) =>
 
 	if (device.refresh_token && (!device.access_token || isJwtExpiringSoon(device.access_token))) {
 		try {
-			const token = await refreshTeslaToken(device.refresh_token, uuid);
+			const token = await refreshTeslaToken(device.refresh_token, effectiveUuid || undefined);
 			const nextRefresh = token.refresh_token || device.refresh_token;
 			cookies.set('access_token', token.access_token, {
 				path: '/',
@@ -105,16 +223,18 @@ export const load: PageServerLoad = async ({ url, request, cookies, locals }) =>
 			device.access_token = token.access_token;
 			device.refresh_token = nextRefresh;
 		} catch (e) {
-			logError('trmnl_tesla_token_refresh_failed', { uuid }, e);
+			logError('trmnl_tesla_token_refresh_failed', { uuid: effectiveUuid }, e);
 		}
 	}
 
-	cookies.set('uuid', uuid, {
-		path: '/',
-		httpOnly: true,
-		secure: isHttps,
-		sameSite: 'lax'
-	});
+	if (effectiveUuid) {
+		cookies.set('uuid', effectiveUuid, {
+			path: '/',
+			httpOnly: true,
+			secure: isHttps,
+			sameSite: 'lax'
+		});
+	}
 
 	return {
 		requiresAuth: false,
@@ -128,6 +248,8 @@ export const load: PageServerLoad = async ({ url, request, cookies, locals }) =>
 			instance_label: device.instance_label || url.hostname,
 			user_email: device.user_email
 		},
+		linkedDevices,
+		jwtError: null as string | null,
 		teslaClientId,
 		defaultInstanceLabel: url.hostname,
 		signedInEmail: locals.user.email

@@ -276,4 +276,248 @@ describe('HVAC kW Auto-Calibration from Tesla 5-min Load', () => {
 		expect(result.matchedIntervals).toBe(12);
 		expect(result.cool_stage1_kw).toBeCloseTo(trueCool1Kw, 2);
 	});
+
+	it('auto-detects +10 min Ecobee-to-Tesla lag on short cooling cycles', async () => {
+		const db = createCalibrationDb();
+		const baseKw = 0.75;
+		const trueFanKw = 0.4;
+		const trueCool1Kw = 1.55;
+
+		// Build 5-min timeline across 2026-07-15 overnight (5 cycles, 15 intervals each)
+		const timeline: Array<{
+			cool1Sec: number;
+			fanSec: number;
+			hvacKw: number;
+		}> = [];
+
+		for (let cycle = 0; cycle < 5; cycle++) {
+			for (let i = 0; i < 6; i++) timeline.push({ cool1Sec: 0, fanSec: 0, hvacKw: 0 });
+			for (let i = 0; i < 3; i++) {
+				timeline.push({ cool1Sec: 300, fanSec: 300, hvacKw: trueCool1Kw + trueFanKw });
+			}
+			timeline.push({
+				cool1Sec: 120,
+				fanSec: 150,
+				hvacKw: (120 / 300) * trueCool1Kw + (150 / 300) * trueFanKw
+			});
+			for (let i = 0; i < 6; i++) timeline.push({ cool1Sec: 0, fanSec: 0, hvacKw: 0 });
+		}
+
+		const teslaRows: Array<typeof schema.energyTable.$inferInsert> = [];
+		const ecobeeRows: Array<typeof schema.ecobeeRuntimeIntervalsTable.$inferInsert> = [];
+
+		for (let idx = 0; idx < timeline.length; idx++) {
+			const totalMinutes = idx * 5;
+			const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+			const mm = String(totalMinutes % 60).padStart(2, '0');
+
+			// Tesla load reflects HVAC power from 2 buckets (+10 min) earlier
+			const laggedHvacKw = idx >= 2 ? timeline[idx - 2].hvacKw : 0;
+			const totalKw = baseKw + laggedHvacKw;
+
+			teslaRows.push({
+				site_id: 'tesla_lag',
+				timestamp: `2026-07-15T${hh}:${mm}:00-04:00`,
+				consumer_energy_imported_from_grid: (totalKw / 12) * 1000,
+				consumer_energy_imported_from_solar: 0,
+				consumer_energy_imported_from_battery: 0,
+				consumer_energy_imported_from_generator: 0
+			});
+
+			ecobeeRows.push({
+				thermostat_id: 'eco_lag',
+				site_id: 'site_lag',
+				timestamp: `2026-07-15T${hh}:${mm}:00`,
+				comp_cool_1_sec: timeline[idx].cool1Sec,
+				comp_cool_2_sec: 0,
+				comp_heat_1_sec: 0,
+				comp_heat_2_sec: 0,
+				aux_heat_1_sec: 0,
+				fan_sec: timeline[idx].fanSec,
+				outdoor_temp_f: 76,
+				indoor_temp_f: 72,
+				estimated_kwh: 0
+			});
+		}
+
+		await db.insert(schema.energyTable).values(teslaRows);
+		await db.insert(schema.ecobeeRuntimeIntervalsTable).values(ecobeeRows);
+
+		const result = await calibrateHvacWattageFromTesla(
+			db,
+			'site_lag',
+			'tesla_lag',
+			'eco_lag',
+			'America/Detroit'
+		);
+
+		expect(result.detectedLagMinutes).toBe(10);
+		expect(result.cool_stage1_kw).not.toBeNull();
+		expect(Math.abs((result.cool_stage1_kw ?? 0) - trueCool1Kw)).toBeLessThan(0.1);
+		expect(['medium', 'high']).toContain(result.stages.cool_stage1.confidence);
+	});
+
+	it('calibrates blower fan_kw from gas furnace aux runs when auxIsGas is true', async () => {
+		const db = createCalibrationDb();
+		const baseKw = 0.5;
+		const trueFanKw = 0.42;
+
+		const timeline: Array<{ auxSec: number; fanSec: number; hvacKw: number }> = [];
+		for (let cycle = 0; cycle < 6; cycle++) {
+			for (let i = 0; i < 5; i++) timeline.push({ auxSec: 0, fanSec: 0, hvacKw: 0 });
+			for (let i = 0; i < 2; i++) timeline.push({ auxSec: 300, fanSec: 300, hvacKw: trueFanKw });
+			for (let i = 0; i < 5; i++) timeline.push({ auxSec: 0, fanSec: 0, hvacKw: 0 });
+		}
+
+		const teslaRows: Array<typeof schema.energyTable.$inferInsert> = [];
+		const ecobeeRows: Array<typeof schema.ecobeeRuntimeIntervalsTable.$inferInsert> = [];
+
+		for (let idx = 0; idx < timeline.length; idx++) {
+			const totalMinutes = idx * 5;
+			const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+			const mm = String(totalMinutes % 60).padStart(2, '0');
+
+			const laggedHvacKw = idx >= 2 ? timeline[idx - 2].hvacKw : 0;
+			const totalKw = baseKw + laggedHvacKw;
+
+			teslaRows.push({
+				site_id: 'tesla_gas',
+				timestamp: `2026-11-25T${hh}:${mm}:00-05:00`,
+				consumer_energy_imported_from_grid: (totalKw / 12) * 1000,
+				consumer_energy_imported_from_solar: 0,
+				consumer_energy_imported_from_battery: 0,
+				consumer_energy_imported_from_generator: 0
+			});
+
+			ecobeeRows.push({
+				thermostat_id: 'eco_gas',
+				site_id: 'site_gas',
+				timestamp: `2026-11-25T${hh}:${mm}:00`,
+				comp_cool_1_sec: 0,
+				comp_cool_2_sec: 0,
+				comp_heat_1_sec: 0,
+				comp_heat_2_sec: 0,
+				aux_heat_1_sec: timeline[idx].auxSec,
+				fan_sec: timeline[idx].fanSec,
+				outdoor_temp_f: 32,
+				indoor_temp_f: 67,
+				estimated_kwh: 0
+			});
+		}
+
+		await db.insert(schema.energyTable).values(teslaRows);
+		await db.insert(schema.ecobeeRuntimeIntervalsTable).values(ecobeeRows);
+
+		const withGas = await calibrateHvacWattageFromTesla(
+			db,
+			'site_gas',
+			'tesla_gas',
+			'eco_gas',
+			'America/Detroit',
+			{ auxIsGas: true }
+		);
+		expect(withGas.detectedLagMinutes).toBe(10);
+		expect(withGas.fan_kw).toBeCloseTo(trueFanKw, 2);
+
+		const withoutGas = await calibrateHvacWattageFromTesla(
+			db,
+			'site_gas',
+			'tesla_gas',
+			'eco_gas',
+			'America/Detroit',
+			{ auxIsGas: false }
+		);
+		expect(withoutGas.fan_kw).toBeNull();
+	});
+
+	it('includes prior cooling season beyond 120 days when calibrating in winter', async () => {
+		const db = createCalibrationDb();
+		const baseKw = 0.7;
+		const trueFanKw = 0.4;
+		const trueCool1Kw = 1.6;
+
+		const teslaRows: Array<typeof schema.energyTable.$inferInsert> = [];
+		const ecobeeRows: Array<typeof schema.ecobeeRuntimeIntervalsTable.$inferInsert> = [];
+
+		// July 2026 cooling window (~145 days prior to Dec 7)
+		for (let idx = 0; idx < 22; idx++) {
+			const totalMinutes = idx * 5;
+			const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+			const mm = String(totalMinutes % 60).padStart(2, '0');
+			const isCool = idx >= 6 && idx < 14;
+			const totalKw = isCool ? baseKw + trueCool1Kw + trueFanKw : baseKw;
+
+			teslaRows.push({
+				site_id: 'tesla_season',
+				timestamp: `2026-07-15T${hh}:${mm}:00-04:00`,
+				consumer_energy_imported_from_grid: (totalKw / 12) * 1000,
+				consumer_energy_imported_from_solar: 0,
+				consumer_energy_imported_from_battery: 0,
+				consumer_energy_imported_from_generator: 0
+			});
+
+			ecobeeRows.push({
+				thermostat_id: 'eco_season',
+				site_id: 'site_season',
+				timestamp: `2026-07-15T${hh}:${mm}:00`,
+				comp_cool_1_sec: isCool ? 300 : 0,
+				comp_cool_2_sec: 0,
+				comp_heat_1_sec: 0,
+				comp_heat_2_sec: 0,
+				aux_heat_1_sec: 0,
+				fan_sec: isCool ? 300 : 0,
+				outdoor_temp_f: 80,
+				indoor_temp_f: 73,
+				estimated_kwh: 0
+			});
+		}
+
+		// Dec 2026 winter rows (heating/idle only)
+		for (let idx = 0; idx < 18; idx++) {
+			const totalMinutes = idx * 5;
+			const hh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+			const mm = String(totalMinutes % 60).padStart(2, '0');
+			const isHeat = idx >= 6 && idx < 12;
+			const totalKw = isHeat ? 0.5 + trueFanKw : 0.5;
+
+			teslaRows.push({
+				site_id: 'tesla_season',
+				timestamp: `2026-12-07T${hh}:${mm}:00-05:00`,
+				consumer_energy_imported_from_grid: (totalKw / 12) * 1000,
+				consumer_energy_imported_from_solar: 0,
+				consumer_energy_imported_from_battery: 0,
+				consumer_energy_imported_from_generator: 0
+			});
+
+			ecobeeRows.push({
+				thermostat_id: 'eco_season',
+				site_id: 'site_season',
+				timestamp: `2026-12-07T${hh}:${mm}:00`,
+				comp_cool_1_sec: 0,
+				comp_cool_2_sec: 0,
+				comp_heat_1_sec: 0,
+				comp_heat_2_sec: 0,
+				aux_heat_1_sec: isHeat ? 300 : 0,
+				fan_sec: isHeat ? 300 : 0,
+				outdoor_temp_f: 30,
+				indoor_temp_f: 66,
+				estimated_kwh: 0
+			});
+		}
+
+		await db.insert(schema.energyTable).values(teslaRows);
+		await db.insert(schema.ecobeeRuntimeIntervalsTable).values(ecobeeRows);
+
+		const result = await calibrateHvacWattageFromTesla(
+			db,
+			'site_season',
+			'tesla_season',
+			'eco_season',
+			'America/Detroit',
+			{ auxIsGas: true }
+		);
+
+		expect(result.fan_kw).toBeCloseTo(trueFanKw, 2);
+		expect(result.cool_stage1_kw).toBeCloseTo(trueCool1Kw, 1);
+	});
 });

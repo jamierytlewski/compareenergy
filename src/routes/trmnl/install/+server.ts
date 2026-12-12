@@ -18,19 +18,19 @@ export const GET: RequestHandler = async ({ url }) => {
 	const code = url.searchParams.get('code')?.trim();
 
 	if (code) {
-		const body = {
+		const params = new URLSearchParams({
 			code,
-			client_id: env.TRMNL_CLIENT_ID,
-			client_secret: env.TRMNL_CLIENT_SECRET,
 			grant_type: 'authorization_code'
-		};
+		});
+		if (env.TRMNL_CLIENT_ID) params.set('client_id', env.TRMNL_CLIENT_ID);
+		if (env.TRMNL_CLIENT_SECRET) params.set('client_secret', env.TRMNL_CLIENT_SECRET);
 
-		const response = await fetch('https://usetrmnl.com/oauth/token', {
+		const response = await fetch('https://trmnl.com/oauth/token', {
 			method: 'POST',
 			headers: {
-				'Content-Type': 'application/json'
+				'Content-Type': 'application/x-www-form-urlencoded'
 			},
-			body: JSON.stringify(body)
+			body: params.toString()
 		});
 
 		if (!response.ok) {
@@ -72,7 +72,7 @@ export const GET: RequestHandler = async ({ url }) => {
 		console.warn(JSON.stringify({ event: 'trmnl_install_missing_code' }));
 	}
 
-	let safeRedirectUrl = 'https://usetrmnl.com';
+	let safeRedirectUrl = 'https://trmnl.com';
 	if (installationCallbackUrl) {
 		try {
 			const parsed = new URL(installationCallbackUrl);

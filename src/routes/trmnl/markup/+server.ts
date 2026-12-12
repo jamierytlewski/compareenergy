@@ -53,7 +53,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 
 	const filters: Record<string, string> = {};
 	for (const [key, value] of form.entries()) {
-		if (key !== 'uuid' && typeof value === 'string') {
+		if (key !== 'uuid' && key !== 'user_uuid' && typeof value === 'string') {
 			filters[key] = value;
 		}
 	}
@@ -80,7 +80,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	if (siteId) siteConditions.push(eq(sitesTable.tesla_site_id, siteId));
 	if (device.user_id) siteConditions.push(eq(sitesTable.user_id, device.user_id));
 
-	let timeZone = 'America/Detroit';
+	let timeZone = filters['trmnl[user][time_zone_iana]']?.trim() || 'America/Detroit';
 	if (siteConditions.length > 0) {
 		const siteRows = await db
 			.select({ timezone: sitesTable.timezone })
@@ -92,7 +92,10 @@ export const POST: RequestHandler = async ({ request, url }) => {
 		}
 	}
 
-	const instanceLabel = device.instance_label || url.hostname;
+	const instanceLabel =
+		device.instance_label ||
+		filters['trmnl[plugin_settings][instance_name]']?.trim() ||
+		url.hostname;
 	const viewMode = normalizeViewMode(filters.view_mode || device.view_mode);
 	const audience = env.AUDIENCE || 'https://fleet-api.prd.na.vn.cloud.tesla.com';
 
