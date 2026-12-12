@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import EnergyChart from '#lib/components/EnergyChart.svelte';
+	import type { EnergySeries } from '#lib/charts/energyChart.ts';
 	import type { UnifiedDailyComparison } from '#lib/server/comparisonEngine.ts';
 	import type { PageProps } from './$types';
 
@@ -71,60 +73,79 @@
 		return rows;
 	});
 
-	// Chart series (last up to 60 points chronologically so SVG bars remain crisp)
+	// Keep the existing 60-day chart window; the full range remains in the table.
 	let chartRows = $derived((data.comparison?.daily ?? []).slice(-60));
 
-	let solarMaxKwh = $derived(
-		Math.max(10, ...chartRows.map((d) => Math.max(d.enphaseSolarKwh, d.teslaSolarKwh)))
-	);
-
-	let gridMaxKwh = $derived(
-		Math.max(
-			10,
-			...chartRows.map((d) =>
-				Math.max(d.utilityFwdKwh, d.teslaGridImportKwh, d.utilityRevKwh, d.teslaGridExportKwh)
+	let chartSeries = $derived.by((): EnergySeries<UnifiedDailyComparison>[] => {
+		const make = (
+			id: string,
+			label: string,
+			color: string,
+			value: (day: UnifiedDailyComparison) => number | null,
+			secondary = false
+		): EnergySeries<UnifiedDailyComparison> => ({
+			id,
+			label,
+			color,
+			value,
+			rows: chartRows,
+			date: (day) => day.date,
+			x: (day) => Date.parse(day.date) / 86_400_000,
+			unit: secondary ? '°F' : 'kWh',
+			secondary
+		});
+		if (activeLens === 'solar') {
+			return [
+				make('enphase', 'Enphase solar', 'var(--color-brand-enphase)', (day) =>
+					day.hasEnphase ? day.enphaseSolarKwh : null
+				),
+				make('teslaSolar', 'Tesla solar', 'var(--color-brand-tesla)', (day) =>
+					day.hasTesla ? day.teslaSolarKwh : null
+				)
+			];
+		}
+		if (activeLens === 'grid') {
+			return [
+				make('utilityImport', 'Utility import', 'var(--color-route-grid)', (day) =>
+					day.hasUtilityApi ? day.utilityFwdKwh : null
+				),
+				make('teslaImport', 'Tesla import', 'var(--color-brand-tesla)', (day) =>
+					day.hasTesla ? day.teslaGridImportKwh : null
+				),
+				make('utilityExport', 'Utility export', 'var(--color-route-battery)', (day) =>
+					day.hasUtilityApi ? day.utilityRevKwh : null
+				),
+				make('teslaExport', 'Tesla export', 'var(--color-ink-muted)', (day) =>
+					day.hasTesla ? day.teslaGridExportKwh : null
+				)
+			];
+		}
+		return [
+			{
+				...make('home', 'Total home load', 'var(--color-accent-text)', (day) =>
+					day.homeLoadSource !== 'none' ? day.homeLoadKwh : null
+				),
+				line: true
+			},
+			make('hvac', 'Ecobee HVAC (estimated)', 'var(--color-brand-ecobee)', (day) =>
+				day.hasEcobeeEnergy ? day.ecobeeHvacKwh : null
+			),
+			make('baseload', 'Non-HVAC baseload', 'var(--color-ink-muted)', (day) =>
+				day.hasEcobeeEnergy ? day.nonHvacBaseloadKwh : null
+			),
+			make(
+				'weather',
+				'Outdoor temperature',
+				'var(--color-route-solar)',
+				(day) => day.avgOutdoorTempF,
+				true
 			)
-		)
-	);
-
-	let hvacMaxKwh = $derived(
-		Math.max(
-			10,
-			...chartRows.map((d) =>
-				Math.max(d.homeLoadKwh, d.ecobeeHvacKwh + Math.max(0, d.nonHvacBaseloadKwh ?? 0))
-			)
-		)
-	);
-
-	let tempBounds = $derived.by(() => {
-		const temps = chartRows.map((d) => d.avgOutdoorTempF).filter((t): t is number => t !== null);
-		if (temps.length === 0) return { min: 0, max: 100, hasTemps: false };
-		const min = Math.floor(Math.min(...temps) / 5) * 5;
-		const max = Math.ceil(Math.max(...temps) / 5) * 5;
-		return { min, max: max === min ? min + 10 : max, hasTemps: true };
+		];
 	});
 
-	let tempPolylinePoints = $derived.by(() => {
-		if (!tempBounds.hasTemps || chartRows.length === 0) return '';
-		const w = 860;
-		const h = 210;
-		const padX = 40;
-		const padY = 16;
-		const usableW = w - padX * 2;
-		const usableH = h - padY * 2;
-		const step = chartRows.length > 1 ? usableW / chartRows.length : usableW;
-		const span = tempBounds.max - tempBounds.min;
-
-		return chartRows
-			.map((d, idx) => {
-				if (d.avgOutdoorTempF === null) return null;
-				const x = padX + idx * step + step / 2;
-				const y = padY + usableH - ((d.avgOutdoorTempF - tempBounds.min) / span) * usableH;
-				return `${x.toFixed(1)},${y.toFixed(1)}`;
-			})
-			.filter((p): p is string => p !== null)
-			.join(' ');
-	});
+	function formatChartDate(day: number) {
+		return new Date(day * 86_400_000).toISOString().slice(5, 10);
+	}
 </script>
 
 <svelte:head>
@@ -144,6 +165,7 @@
 			</p>
 		</div>
 		<div class="flex flex-wrap items-center gap-2">
+			<a href="/compare/year-over-year" class="gw-btn gw-btn-primary">Year-over-year</a>
 			<a href="/settings/integrations" class="gw-btn gw-btn-secondary">Integrations</a>
 			<a href="/bills" class="gw-btn gw-btn-secondary">Bills</a>
 			<a href="/savings" class="gw-btn gw-btn-primary">Savings</a>
@@ -310,7 +332,7 @@
 			</div>
 		</section>
 
-		<!-- Interactive Tabbed SVG Chart -->
+		<!-- Interactive energy comparison -->
 		<section class="gw-panel">
 			<div class="gw-panel-header">
 				<div class="gw-segmented flex-wrap" role="group" aria-label="Chart lens">
@@ -340,7 +362,9 @@
 					</button>
 				</div>
 				<div class="gw-mono text-xs text-[var(--color-ink-faint)]">
-					{chartRows.length} day(s) ({comp.timezone})
+					{chartRows.length} day(s) ({comp.timezone}){comp.daily.length > 60
+						? ' · latest 60 days'
+						: ''}
 				</div>
 			</div>
 
@@ -351,209 +375,15 @@
 						range.
 					</div>
 				{:else}
-					<div class="overflow-x-auto">
-						<svg
-							viewBox="0 0 860 240"
-							class="h-64 w-full min-w-[640px]"
-							role="img"
-							aria-label={`${activeLens === 'solar' ? 'Solar: Enphase vs Tesla' : activeLens === 'grid' ? 'Grid: UtilityAPI vs Tesla' : 'Home Load vs Ecobee HVAC'} comparison chart across ${chartRows.length} days`}
-						>
-							{#each [0.25, 0.5, 0.75, 1] as frac (frac)}
-								{@const y = 16 + (1 - frac) * 178}
-								{@const maxScale =
-									activeLens === 'solar'
-										? solarMaxKwh
-										: activeLens === 'grid'
-											? gridMaxKwh
-											: hvacMaxKwh}
-								<line
-									x1="40"
-									y1={y}
-									x2="820"
-									y2={y}
-									stroke="var(--color-border)"
-									stroke-dasharray="3 3"
-								/>
-								<text
-									x="34"
-									y={y + 4}
-									text-anchor="end"
-									fill="var(--color-ink-faint)"
-									class="font-mono text-[11px]"
-								>
-									{Math.round(maxScale * frac)}
-								</text>
-							{/each}
-							<line x1="40" y1="194" x2="820" y2="194" stroke="var(--color-border-strong)" />
-
-							{#each chartRows as day, idx (day.date)}
-								{@const slotW = 780 / chartRows.length}
-								{@const x0 = 40 + idx * slotW}
-								{#if activeLens === 'solar'}
-									{@const barW = Math.max(2, slotW * 0.36)}
-									{@const h1 = Math.max(0, (day.enphaseSolarKwh / solarMaxKwh) * 178)}
-									{@const h2 = Math.max(0, (day.teslaSolarKwh / solarMaxKwh) * 178)}
-									<rect
-										x={x0 + slotW * 0.1}
-										y={194 - h1}
-										width={barW}
-										height={Math.max(0, h1)}
-										rx="1.5"
-										fill="var(--color-brand-enphase)"
-									>
-										<title>{day.date} · Enphase: {day.enphaseSolarKwh} kWh</title>
-									</rect>
-									<rect
-										x={x0 + slotW * 0.1 + barW + 1}
-										y={194 - h2}
-										width={barW}
-										height={Math.max(0, h2)}
-										rx="1.5"
-										fill="var(--color-brand-tesla)"
-									>
-										<title>{day.date} · Tesla Solar: {day.teslaSolarKwh} kWh</title>
-									</rect>
-								{:else if activeLens === 'grid'}
-									{@const barW = Math.max(2, slotW * 0.2)}
-									{@const hFwd = Math.max(0, (day.utilityFwdKwh / gridMaxKwh) * 178)}
-									{@const hImp = Math.max(0, (day.teslaGridImportKwh / gridMaxKwh) * 178)}
-									{@const hRev = Math.max(0, (day.utilityRevKwh / gridMaxKwh) * 178)}
-									{@const hExp = Math.max(0, (day.teslaGridExportKwh / gridMaxKwh) * 178)}
-									<rect
-										x={x0 + slotW * 0.08}
-										y={194 - hFwd}
-										width={barW}
-										height={Math.max(0, hFwd)}
-										fill="var(--color-route-grid)"
-									>
-										<title>{day.date} · Utility Fwd: {day.utilityFwdKwh} kWh</title>
-									</rect>
-									<rect
-										x={x0 + slotW * 0.08 + barW + 1}
-										y={194 - hImp}
-										width={barW}
-										height={Math.max(0, hImp)}
-										fill="var(--color-route-grid)"
-										fill-opacity="0.45"
-									>
-										<title>{day.date} · Tesla Import: {day.teslaGridImportKwh} kWh</title>
-									</rect>
-									<rect
-										x={x0 + slotW * 0.08 + (barW + 1) * 2}
-										y={194 - hRev}
-										width={barW}
-										height={Math.max(0, hRev)}
-										fill="var(--color-route-battery)"
-									>
-										<title>{day.date} · Utility Rev: {day.utilityRevKwh} kWh</title>
-									</rect>
-									<rect
-										x={x0 + slotW * 0.08 + (barW + 1) * 3}
-										y={194 - hExp}
-										width={barW}
-										height={Math.max(0, hExp)}
-										fill="var(--color-route-battery)"
-										fill-opacity="0.45"
-									>
-										<title>{day.date} · Tesla Export: {day.teslaGridExportKwh} kWh</title>
-									</rect>
-								{:else}
-									{@const barW = Math.max(3, slotW * 0.65)}
-									{@const hHvac = Math.max(0, (day.ecobeeHvacKwh / hvacMaxKwh) * 178)}
-									{@const baseVal = day.nonHvacBaseloadKwh ?? 0}
-									{@const hBase = Math.max(0, (baseVal / hvacMaxKwh) * 178)}
-									<rect
-										x={x0 + (slotW - barW) / 2}
-										y={194 - hHvac}
-										width={barW}
-										height={Math.max(0, hHvac)}
-										fill="var(--color-brand-ecobee)"
-									>
-										<title>{day.date} · Ecobee HVAC: {day.ecobeeHvacKwh} kWh</title>
-									</rect>
-									<rect
-										x={x0 + (slotW - barW) / 2}
-										y={194 - hHvac - hBase}
-										width={barW}
-										height={Math.max(0, hBase)}
-										fill="var(--color-border-strong)"
-									>
-										<title>{day.date} · Non-HVAC Baseload: {baseVal} kWh</title>
-									</rect>
-								{/if}
-
-								{#if chartRows.length <= 14 || idx % Math.ceil(chartRows.length / 8) === 0}
-									<text
-										x={x0 + slotW / 2}
-										y="214"
-										text-anchor="middle"
-										fill="var(--color-ink-faint)"
-										class="font-mono text-[11px]"
-									>
-										{day.date.slice(5)}
-									</text>
-								{/if}
-							{/each}
-
-							{#if activeLens === 'hvac' && tempPolylinePoints}
-								<polyline
-									fill="none"
-									stroke="var(--color-route-solar)"
-									stroke-width="2"
-									points={tempPolylinePoints}
-								/>
-							{/if}
-						</svg>
-					</div>
-
-					<div class="mt-3 flex flex-wrap gap-4 text-xs text-[var(--color-ink-muted)]">
-						{#if activeLens === 'solar'}
-							<span class="flex items-center gap-1.5">
-								<span class="gw-route-dot bg-[var(--color-brand-enphase)]" aria-hidden="true"
-								></span> Enphase (kWh)
-							</span>
-							<span class="flex items-center gap-1.5">
-								<span class="gw-route-dot bg-[var(--color-brand-tesla)]" aria-hidden="true"></span> Tesla
-								Solar CT (kWh)
-							</span>
-						{:else if activeLens === 'grid'}
-							<span class="flex items-center gap-1.5">
-								<span class="gw-route-dot bg-[var(--color-route-grid)]" aria-hidden="true"></span> Utility
-								Fwd (Import)
-							</span>
-							<span class="flex items-center gap-1.5">
-								<span
-									class="gw-route-dot bg-[var(--color-route-grid)] opacity-45"
-									aria-hidden="true"
-								></span> Tesla Grid Import
-							</span>
-							<span class="flex items-center gap-1.5">
-								<span class="gw-route-dot bg-[var(--color-route-battery)]" aria-hidden="true"
-								></span> Utility Rev (Export)
-							</span>
-							<span class="flex items-center gap-1.5">
-								<span
-									class="gw-route-dot bg-[var(--color-route-battery)] opacity-45"
-									aria-hidden="true"
-								></span> Tesla Grid Export
-							</span>
-						{:else}
-							<span class="flex items-center gap-1.5">
-								<span class="gw-route-dot bg-[var(--color-brand-ecobee)]" aria-hidden="true"></span> Ecobee
-								HVAC (kWh)
-							</span>
-							<span class="flex items-center gap-1.5">
-								<span class="gw-route-dot bg-[var(--color-border-strong)]" aria-hidden="true"
-								></span> Non-HVAC Baseload (kWh)
-							</span>
-							<span class="flex items-center gap-1.5">
-								<span
-									class="inline-block h-0.5 w-4 bg-[var(--color-route-solar)]"
-									aria-hidden="true"
-								></span> Avg Outdoor Temp (°F)
-							</span>
-						{/if}
-					</div>
+					{#key activeLens}
+						<EnergyChart
+							series={chartSeries}
+							mode={activeLens === 'hvac' ? 'stacked' : 'grouped'}
+							unit="Energy (kWh)"
+							formatX={formatChartDate}
+							ariaLabel={`${activeLens === 'solar' ? 'Solar: Enphase vs Tesla' : activeLens === 'grid' ? 'Grid: UtilityAPI vs Tesla' : 'Home load vs Ecobee HVAC with outdoor temperature on the right axis'} comparison across ${chartRows.length} days`}
+						/>
+					{/key}
 				{/if}
 			</div>
 		</section>

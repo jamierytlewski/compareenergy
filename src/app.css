@@ -42,8 +42,8 @@
 
 	--color-brand-tesla: #c8102e;
 	--color-brand-tesla-tint: rgba(200, 16, 46, 0.09);
-	--color-brand-enphase: #c2410c;
-	--color-brand-enphase-tint: rgba(194, 65, 12, 0.09);
+	--color-brand-enphase: #0f766e;
+	--color-brand-enphase-tint: rgba(15, 118, 110, 0.09);
 	--color-brand-utilityapi: #0369a1;
 	--color-brand-utilityapi-tint: rgba(3, 105, 161, 0.09);
 	--color-brand-ecobee: #15803d;
@@ -107,8 +107,8 @@
 
 		--color-brand-tesla: #ff424c;
 		--color-brand-tesla-tint: rgba(232, 33, 39, 0.16);
-		--color-brand-enphase: #ff7a26;
-		--color-brand-enphase-tint: rgba(243, 115, 33, 0.15);
+		--color-brand-enphase: #2dd4bf;
+		--color-brand-enphase-tint: rgba(45, 212, 191, 0.15);
 		--color-brand-utilityapi: #38bdf8;
 		--color-brand-utilityapi-tint: rgba(56, 189, 248, 0.14);
 		--color-brand-ecobee: #4ade80;
@@ -157,8 +157,8 @@
 
 		--color-brand-tesla: light-dark(#c8102e, #ff424c);
 		--color-brand-tesla-tint: light-dark(rgba(200, 16, 46, 0.09), rgba(232, 33, 39, 0.16));
-		--color-brand-enphase: light-dark(#c2410c, #ff7a26);
-		--color-brand-enphase-tint: light-dark(rgba(194, 65, 12, 0.09), rgba(243, 115, 33, 0.15));
+		--color-brand-enphase: light-dark(#0f766e, #2dd4bf);
+		--color-brand-enphase-tint: light-dark(rgba(15, 118, 110, 0.09), rgba(45, 212, 191, 0.15));
 		--color-brand-utilityapi: light-dark(#0369a1, #38bdf8);
 		--color-brand-utilityapi-tint: light-dark(rgba(3, 105, 161, 0.09), rgba(56, 189, 248, 0.14));
 		--color-brand-ecobee: light-dark(#15803d, #4ade80);

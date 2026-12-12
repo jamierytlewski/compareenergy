@@ -27,6 +27,7 @@ export interface UnifiedDailyComparison {
 	hasTesla: boolean;
 	hasUtilityApi: boolean;
 	hasEcobee: boolean;
+	hasEcobeeEnergy: boolean;
 	// Lens 1: Solar Generation
 	enphaseSolarKwh: number;
 	teslaSolarKwh: number;
@@ -416,7 +417,7 @@ export async function getUnifiedComparison(
 
 	const ecobeeByDate = new Map<
 		string,
-		{ hvacKwh: number; tempSum: number; tempCount: number; runtimeSec: number }
+		{ hvacKwh: number; energyCount: number; tempSum: number; tempCount: number; runtimeSec: number }
 	>();
 	for (const row of ecobeeRows) {
 		const date = toSiteLocalDate(row.timestamp, timeZone);
@@ -424,11 +425,13 @@ export async function getUnifiedComparison(
 
 		const existing = ecobeeByDate.get(date) ?? {
 			hvacKwh: 0,
+			energyCount: 0,
 			tempSum: 0,
 			tempCount: 0,
 			runtimeSec: 0
 		};
 		existing.hvacKwh += row.estimated_kwh ?? 0;
+		if (row.estimated_kwh != null) existing.energyCount++;
 		if (row.outdoor_temp_f !== null && row.outdoor_temp_f !== undefined) {
 			existing.tempSum += row.outdoor_temp_f;
 			existing.tempCount += 1;
@@ -588,6 +591,7 @@ export async function getUnifiedComparison(
 			hasTesla,
 			hasUtilityApi,
 			hasEcobee,
+			hasEcobeeEnergy: (ecobee?.energyCount ?? 0) > 0,
 			enphaseSolarKwh: round2(enphaseSolar),
 			teslaSolarKwh: round2(teslaSolar),
 			solarDeltaKwh,

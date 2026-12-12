@@ -129,7 +129,8 @@ A technical high-contrast dual palette calibrated for strict WCAG AA legibility 
 
 ### Secondary
 
-- **CLU Amber** (`#f59e0b` dark / `#b45309` light): Enphase microinverter solar production, summer Time-of-Use rates, and non-destructive caution badges.
+- **Enphase Teal** (`#2dd4bf` dark / `#0f766e` light): Enphase badges and production charts, distinct from Tesla red.
+- **CLU Amber** (`#f59e0b` dark / `#b45309` light): Solar route indicators, summer Time-of-Use rates, and non-destructive caution badges.
 
 ### Tertiary
 

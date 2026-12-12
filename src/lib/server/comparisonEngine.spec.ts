@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import { describe, expect, it } from 'vite-plus/test';
 import * as schema from '../../db/schema';
 import { getUnifiedComparison, resolveComparisonWindow } from './comparisonEngine';
+import { defaultYearOverYearWindow, getYearOverYear, isYearOverYearWindow } from './yearOverYear';
 
 function createComparisonDb() {
 	const sqlite = new Database(':memory:');
@@ -95,6 +96,146 @@ function createComparisonDb() {
 
 	return drizzle(d1Mock as unknown as D1Database, { schema });
 }
+
+describe('Year-over-year comparison', () => {
+	const site = {
+		id: 'site_1',
+		name: 'Home',
+		timezone: 'America/Detroit',
+		tesla_site_id: null,
+		enphase_system_id: 'enp_1',
+		utilityapi_meter_uid: null,
+		ecobee_thermostat_id: 'eco_1'
+	};
+
+	it('defaults to completed month-to-date in the site timezone, including month boundaries', () => {
+		expect(defaultYearOverYearWindow('America/Detroit', new Date('2026-12-11T17:00:00Z'))).toEqual({
+			start: '2026-12-01',
+			end: '2026-12-10'
+		});
+		expect(defaultYearOverYearWindow('America/Detroit', new Date('2026-12-01T02:00:00Z'))).toEqual({
+			start: '2026-11-01',
+			end: '2026-11-29'
+		});
+		expect(defaultYearOverYearWindow('America/Detroit', new Date('2026-01-01T17:00:00Z'))).toEqual({
+			start: '2025-12-01',
+			end: '2025-12-31'
+		});
+	});
+
+	it('rejects invalid and repeated-calendar-day windows but accepts cross-year dates', () => {
+		expect(isYearOverYearWindow('2026-12-01', '2026-12-10')).toBe(true);
+		expect(isYearOverYearWindow('2025-12-20', '2026-01-10')).toBe(true);
+		expect(isYearOverYearWindow('2025-02-29', '2025-03-01')).toBe(false);
+		expect(isYearOverYearWindow('2026-12-10', '2026-12-01')).toBe(false);
+		expect(isYearOverYearWindow('2025-01-01', '2026-01-01')).toBe(false);
+		expect(isYearOverYearWindow('2024-01-01', '2024-12-31')).toBe(true);
+	});
+
+	it('aligns December days across three years, preserving zeros and gaps and matching summary days', async () => {
+		const db = createComparisonDb();
+		const now = '2026-12-11T12:00:00Z';
+		await db.insert(schema.enphaseEnergyTable).values(
+			[
+				['2026-12-01', 10000],
+				['2026-12-03', 30000],
+				['2025-12-01', 5000],
+				['2025-12-02', 90000],
+				['2025-12-03', 0],
+				['2024-12-01', 2000],
+				['2026-11-30', 999000]
+			].map(([date, wh]) => ({
+				system_id: 'enp_1',
+				date: String(date),
+				production_wh: Number(wh),
+				created_at: now,
+				updated_at: now
+			}))
+		);
+		await db.insert(schema.ecobeeRuntimeIntervalsTable).values([
+			{
+				thermostat_id: 'eco_1',
+				site_id: 'site_1',
+				timestamp: '2026-12-01T12:00:00',
+				outdoor_temp_f: 30,
+				estimated_kwh: null,
+				comp_heat_1_sec: 300,
+				comp_heat_2_sec: 300
+			},
+			{
+				thermostat_id: 'eco_1',
+				site_id: 'site_1',
+				timestamp: '2025-12-01T12:00:00',
+				outdoor_temp_f: 40,
+				estimated_kwh: 0
+			}
+		]);
+		const windows = await getYearOverYear(db, site, '2026-12-01', '2026-12-03', 3);
+		expect(windows.map((window) => window.year)).toEqual([2026, 2025, 2024]);
+		expect(windows.map((window) => window.daily.map((day) => day.values[0]))).toEqual([
+			[10, null, 30],
+			[5, 90, 0],
+			[2, null, null]
+		]);
+		expect(windows[1].daily[0].actualDate).toBe('2025-12-01');
+		expect(windows[1].metrics[0]).toMatchObject({
+			value: 95,
+			days: 3,
+			sharedDays: 2,
+			delta: 35,
+			changePct: 700
+		});
+		expect(windows[0].metrics.find((metric) => metric.key === 'hvac')?.value).toBeNull();
+		expect(windows[1].metrics.find((metric) => metric.key === 'hvac')?.value).toBe(0);
+		expect(windows[1].metrics.find((metric) => metric.key === 'temperature')).toMatchObject({
+			delta: -10,
+			changePct: null,
+			sharedDays: 1
+		});
+		expect(windows[0].metrics.find((metric) => metric.key === 'hdd')?.value).toBe(35);
+		expect(windows[0].metrics.find((metric) => metric.key === 'cdd')?.value).toBe(0);
+		expect(windows[0].metrics.find((metric) => metric.key === 'runtime')?.value).toBeCloseTo(
+			5 / 60
+		);
+		expect(windows[0].metrics.find((metric) => metric.key === 'home')?.value).toBeNull();
+		expect(windows[2].expectedDays).toBe(3);
+	});
+
+	it('leaves February 29 missing in non-leap years rather than shifting March readings', async () => {
+		const db = createComparisonDb();
+		await db.insert(schema.enphaseEnergyTable).values(
+			['2024-02-28', '2024-02-29', '2024-03-01', '2023-02-28', '2023-03-01'].map((date) => ({
+				system_id: 'enp_1',
+				date,
+				production_wh: 1000,
+				created_at: '2026-12-11T12:00:00Z',
+				updated_at: '2026-12-11T12:00:00Z'
+			}))
+		);
+		const windows = await getYearOverYear(db, site, '2024-02-28', '2024-03-01', 2);
+		expect(windows[1].daily.map((day) => day.values[0])).toEqual([1, null, 1]);
+		expect(windows[1].daily[2].actualDate).toBe('2023-03-01');
+		expect(windows[1].expectedDays).toBe(2);
+		expect(windows[1].metrics[0].sharedDays).toBe(2);
+		expect(windows[1].metrics[0].delta).toBe(0);
+		const leapDay = await getYearOverYear(db, site, '2024-02-29', '2024-02-29', 2);
+		expect(leapDay[1].daily[0].values[0]).toBeNull();
+		expect(leapDay[1].metrics[0].value).toBeNull();
+		expect(leapDay[1].expectedDays).toBe(0);
+	});
+
+	it('bounds queries and returns explicit empty historical data', async () => {
+		const db = createComparisonDb();
+		await expect(getYearOverYear(db, site, '2026-12-01', '2026-12-10', 11)).rejects.toThrow(
+			'Invalid year-over-year comparison window'
+		);
+		const windows = await getYearOverYear(db, site, '2026-12-01', '2026-12-10', 2);
+		expect(windows[1].daily).toHaveLength(10);
+		expect(
+			windows[1].metrics.every((metric) => metric.value === null && metric.delta === null)
+		).toBe(true);
+	});
+});
 
 describe('Unified 4-Way Comparison Engine', () => {
 	it('aligns Enphase, Tesla, UtilityAPI (UTC -> local timezone), and Ecobee across all 3 lenses', async () => {
