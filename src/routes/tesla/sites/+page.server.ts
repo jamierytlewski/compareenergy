@@ -110,19 +110,52 @@ export const actions: Actions = {
 		const db = getDb();
 
 		try {
-			await db.delete(userEnergySitesTable).where(eq(userEnergySitesTable.user_email, email));
+			let accessToken = cookies.get('access_token');
+			let refreshToken = cookies.get('refresh_token');
+			if (!accessToken || !refreshToken) {
+				const existingConn = await getUserProviderConnection(db, userId, 'tesla');
+				accessToken = existingConn?.access_token;
+				refreshToken = existingConn?.refresh_token ?? undefined;
+			}
+			if (!accessToken) {
+				return { success: false, error: 'Connect your Tesla account before selecting sites.' };
+			}
+			if (isJwtExpiringSoon(accessToken)) {
+				if (!refreshToken) {
+					return {
+						success: false,
+						error: 'Reconnect your Tesla account to verify site ownership.'
+					};
+				}
+				const token = await refreshTeslaToken(refreshToken);
+				accessToken = token.access_token;
+				refreshToken = token.refresh_token || refreshToken;
+			}
+			const products = await getProducts(accessToken);
+			const authorizedSites = new Map(
+				products.response
+					.filter((product) => product.energy_site_id != null)
+					.map((product) => [String(product.energy_site_id), product])
+			);
+			if (energy_site_ids.some((id) => typeof id !== 'string' || !authorizedSites.has(id))) {
+				return {
+					success: false,
+					error: 'The selected Tesla site is not authorized for your account.'
+				};
+			}
 
-			const valuesToInsert = energy_site_ids.map((id) => {
-				const rawName = formData.get(`site_name_${id}`);
-				const name = typeof rawName === 'string' ? rawName.trim() : '';
+			const valuesToInsert = [...new Set(energy_site_ids)].map((id) => {
 				return {
 					user_email: email,
-					site_id: String(id),
-					site_name: name || 'Unnamed Site'
+					site_id: id,
+					site_name: authorizedSites.get(id)?.site_name || 'Unnamed Site'
 				};
 			});
 
-			await db.insert(userEnergySitesTable).values(valuesToInsert);
+			await db.batch([
+				db.delete(userEnergySitesTable).where(eq(userEnergySitesTable.user_email, email)),
+				db.insert(userEnergySitesTable).values(valuesToInsert)
+			]);
 
 			// Also keep provider_connections and default site in sync for primary Tesla site
 			const defaultSite = await getOrCreateDefaultSite(db, {
@@ -140,13 +173,6 @@ export const actions: Actions = {
 				})
 				.where(eq(sitesTable.id, defaultSite.id));
 
-			let accessToken = cookies.get('access_token');
-			let refreshToken = cookies.get('refresh_token');
-			if (!accessToken || !refreshToken) {
-				const existingConn = await getUserProviderConnection(db, userId, 'tesla');
-				accessToken = existingConn?.access_token;
-				refreshToken = existingConn?.refresh_token ?? undefined;
-			}
 			if (accessToken && refreshToken) {
 				await upsertProviderConnection(db, {
 					userId,

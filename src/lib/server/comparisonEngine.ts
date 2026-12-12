@@ -323,10 +323,7 @@ export async function getUnifiedComparison(
 						.where(
 							and(
 								eq(ecobeeRuntimeIntervalsTable.thermostat_id, params.site.ecobee_thermostat_id),
-								or(
-									eq(ecobeeRuntimeIntervalsTable.site_id, params.site.id),
-									isNull(ecobeeRuntimeIntervalsTable.site_id)
-								),
+								eq(ecobeeRuntimeIntervalsTable.site_id, params.site.id),
 								gte(ecobeeRuntimeIntervalsTable.timestamp, sqlStartBuffer),
 								lte(ecobeeRuntimeIntervalsTable.timestamp, sqlEndBuffer)
 							)
@@ -346,10 +343,7 @@ export async function getUnifiedComparison(
 						.where(
 							and(
 								eq(ecobeeRuntimeIntervalsTable.thermostat_id, params.site.ecobee_thermostat_id),
-								or(
-									eq(ecobeeRuntimeIntervalsTable.site_id, params.site.id),
-									isNull(ecobeeRuntimeIntervalsTable.site_id)
-								)
+								eq(ecobeeRuntimeIntervalsTable.site_id, params.site.id)
 							)
 						)
 			: Promise.resolve([])

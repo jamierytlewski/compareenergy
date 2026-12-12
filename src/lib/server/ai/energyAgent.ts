@@ -453,10 +453,7 @@ export async function runGetSiteOverview(
 					.where(
 						and(
 							eq(ecobeeRuntimeIntervalsTable.thermostat_id, site.ecobee_thermostat_id),
-							or(
-								eq(ecobeeRuntimeIntervalsTable.site_id, site.id),
-								isNull(ecobeeRuntimeIntervalsTable.site_id)
-							)
+							eq(ecobeeRuntimeIntervalsTable.site_id, site.id)
 						)
 					)
 			: db
@@ -665,7 +662,7 @@ export async function runGetHvacInsights(
 	const sqlEnd = `${shiftDateDays(endDate, 1)}T23:59:59Z`;
 
 	const scopeCond = site.ecobee_thermostat_id
-		? or(
+		? and(
 				eq(ecobeeRuntimeIntervalsTable.thermostat_id, site.ecobee_thermostat_id),
 				eq(ecobeeRuntimeIntervalsTable.site_id, site.id)
 			)

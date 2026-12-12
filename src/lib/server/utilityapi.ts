@@ -61,14 +61,24 @@ function resolveSameOriginNextUrl(next: string | null | undefined, baseUrl: stri
 }
 
 /**
- * Resolves the UtilityAPI bearer token, honoring explicit user tokens and falling back to `env.UTILITY_API_KEY`.
+ * Shared server credentials are available only to the sole configured household email.
  */
-export function resolveUtilityApiToken(explicitToken?: string | null): string {
+export function canUseSharedUtilityApiKey(email?: string | null): boolean {
+	const allowed = env.ALLOWED_EMAILS?.split(',')
+		.map((value) => value.trim().toLowerCase())
+		.filter(Boolean);
+	return allowed?.length === 1 && allowed[0] === email?.trim().toLowerCase();
+}
+
+export function resolveUtilityApiToken(
+	explicitToken?: string | null,
+	email?: string | null
+): string {
 	const trimmed = explicitToken?.trim();
-	if (trimmed && trimmed !== UTILITYAPI_ENV_TOKEN_SENTINEL) {
-		return trimmed;
+	if (trimmed === UTILITYAPI_ENV_TOKEN_SENTINEL) {
+		return canUseSharedUtilityApiKey(email) ? env.UTILITY_API_KEY?.trim() || '' : '';
 	}
-	return env.UTILITY_API_KEY?.trim() || '';
+	return trimmed || '';
 }
 
 /**

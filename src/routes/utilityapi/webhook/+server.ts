@@ -3,16 +3,17 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import {
 	providerConnectionsTable,
-	sitesTable,
 	utilityapiIntervalsTable,
-	utilityapiWebhooksTable
+	utilityapiWebhooksTable,
+	user
 } from '../../../db/schema';
 import { verifySecretConstantTime } from '#lib/server/crypto.ts';
 import { getDb } from '#lib/server/db.ts';
 import {
 	fetchAndSyncUtilityApiIntervals,
 	resolveUtilityApiToken,
-	syncUtilityApiMeterIncremental
+	syncUtilityApiMeterIncremental,
+	UTILITYAPI_ENV_TOKEN_SENTINEL
 } from '#lib/server/utilityapi.ts';
 import type { Webhook } from '../../../models/UtilityApi/WebHook';
 
@@ -56,26 +57,28 @@ export const POST: RequestHandler = async ({ request }) => {
 	const processEvents = async () => {
 		for (const event of response.events || []) {
 			try {
-				const [matchingSite, matchingConn] = await Promise.all([
-					db
-						.select({ id: sitesTable.id })
-						.from(sitesTable)
-						.where(eq(sitesTable.utilityapi_meter_uid, event.meter_uid))
-						.limit(1),
-					db
-						.select()
-						.from(providerConnectionsTable)
-						.where(
-							and(
-								eq(providerConnectionsTable.provider, 'utilityapi'),
-								eq(providerConnectionsTable.external_account_id, event.meter_uid)
-							)
+				const matchingConn = await db
+					.select()
+					.from(providerConnectionsTable)
+					.where(
+						and(
+							eq(providerConnectionsTable.provider, 'utilityapi'),
+							eq(providerConnectionsTable.external_account_id, event.meter_uid)
 						)
-						.limit(1)
-				]);
+					)
+					.limit(1);
 
-				const siteId = matchingSite[0]?.id ?? matchingConn[0]?.site_id ?? null;
-				const token = resolveUtilityApiToken(matchingConn[0]?.access_token);
+				const siteId = matchingConn[0]?.site_id ?? null;
+				const connection = matchingConn[0];
+				const owner =
+					connection?.access_token === UTILITYAPI_ENV_TOKEN_SENTINEL
+						? await db
+								.select({ email: user.email })
+								.from(user)
+								.where(eq(user.id, connection.user_id))
+								.limit(1)
+						: [];
+				const token = resolveUtilityApiToken(connection?.access_token, owner[0]?.email);
 
 				if (!token) {
 					console.warn(

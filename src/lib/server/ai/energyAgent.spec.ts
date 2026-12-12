@@ -411,6 +411,22 @@ async function seedEnergyFixture(db: AppDb) {
 		}
 	]);
 
+	await db.insert(schema.ecobeeRuntimeIntervalsTable).values([
+		{
+			thermostat_id: 'eco_1',
+			site_id: 'site_other',
+			timestamp: '2026-07-16T15:05:00-04:00',
+			estimated_kwh: 1000,
+			outdoor_temp_f: 200
+		},
+		{
+			thermostat_id: 'eco_1',
+			site_id: null,
+			timestamp: '2026-07-16T15:10:00-04:00',
+			estimated_kwh: 1000,
+			outdoor_temp_f: 200
+		}
+	]);
 	await db.insert(schema.hvacEquipmentProfilesTable).values({
 		site_id: 'site_1',
 		cool_stage1_kw: 3.4,

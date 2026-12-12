@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { fail } from '@sveltejs/kit';
-import { and, desc, eq, gte, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import {
 	ecobeeRuntimeIntervalsTable,
 	hvacEquipmentProfilesTable,
@@ -138,10 +138,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const whereClause = thermostatId
 		? and(
 				eq(ecobeeRuntimeIntervalsTable.thermostat_id, thermostatId),
-				or(
-					eq(ecobeeRuntimeIntervalsTable.site_id, site.id),
-					isNull(ecobeeRuntimeIntervalsTable.site_id)
-				)
+				eq(ecobeeRuntimeIntervalsTable.site_id, site.id)
 			)
 		: eq(ecobeeRuntimeIntervalsTable.site_id, site.id);
 
@@ -484,8 +481,17 @@ export const actions: Actions = {
 
 		const db = getDb();
 		const site = await getOrCreateDefaultSite(db, locals.user);
+		const connection = await getUserProviderConnection(db, locals.user.id, 'ecobee');
+		const selectedId = customThermostatId || site.ecobee_thermostat_id || '';
+		const verifiedThermostats = parseThermostatsMetadata(connection?.metadata_json);
+		const csvPrefix = `csv:${site.id}:`;
 		const thermostatId =
-			customThermostatId || site.ecobee_thermostat_id || `csv-${site.id.slice(0, 8)}`;
+			connection?.access_token &&
+			verifiedThermostats.some((thermostat) => thermostat.identifier === selectedId)
+				? selectedId
+				: !customThermostatId && selectedId.startsWith(csvPrefix)
+					? selectedId
+					: `${csvPrefix}${encodeURIComponent(customThermostatId || 'default')}`;
 		const profile = await getHvacEquipmentProfile(db, site.id);
 
 		try {
@@ -502,7 +508,7 @@ export const actions: Actions = {
 
 			await upsertEcobeeIntervals(db, rows);
 
-			if (!site.ecobee_thermostat_id) {
+			if (!connection?.access_token || !site.ecobee_thermostat_id) {
 				await db
 					.update(sitesTable)
 					.set({ ecobee_thermostat_id: thermostatId, updated_at: new Date().toISOString() })

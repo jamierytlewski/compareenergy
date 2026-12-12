@@ -87,10 +87,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 					.where(
 						and(
 							eq(ecobeeRuntimeIntervalsTable.thermostat_id, ecobeeThermostatId),
-							or(
-								eq(ecobeeRuntimeIntervalsTable.site_id, defaultSite.id),
-								isNull(ecobeeRuntimeIntervalsTable.site_id)
-							)
+							eq(ecobeeRuntimeIntervalsTable.site_id, defaultSite.id)
 						)
 					)
 			: Promise.resolve([{ count: 0 }])

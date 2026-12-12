@@ -8,6 +8,7 @@ import {
 	sitesTable,
 	trmnlDevicesTable,
 	userEnergySitesTable,
+	user,
 	usersTable
 } from '../../../../db/schema';
 import { syncEnphaseHourly, syncEnphaseIntervals } from '#lib/enphase.ts';
@@ -16,7 +17,11 @@ import { verifySecretConstantTime } from '#lib/server/crypto.ts';
 import { getDb } from '#lib/server/db.ts';
 import { fetchEcobeeRuntimeRange } from '#lib/server/ecobee.ts';
 import { formatDateInTimeZone } from '#lib/server/timezone.ts';
-import { resolveUtilityApiToken, syncUtilityApiMeterIncremental } from '#lib/server/utilityapi.ts';
+import {
+	resolveUtilityApiToken,
+	syncUtilityApiMeterIncremental,
+	UTILITYAPI_ENV_TOKEN_SENTINEL
+} from '#lib/server/utilityapi.ts';
 import { refreshTeslaToken } from '#lib/tesla.ts';
 import type { EnergyHistory } from '../../../../models/EnergyHistory';
 import type { TeslaResponse } from '../../../../models/TeslaResponse';
@@ -296,8 +301,25 @@ export const POST: RequestHandler = async ({ request }) => {
 		for (const conn of utilityConnections) {
 			const meterUid = conn.external_account_id;
 			if (!meterUid || syncedMeters.has(meterUid)) continue;
-			const token = resolveUtilityApiToken(conn.access_token);
-			if (!token) continue;
+			const owner =
+				conn.access_token === UTILITYAPI_ENV_TOKEN_SENTINEL
+					? await db
+							.select({ email: user.email })
+							.from(user)
+							.where(eq(user.id, conn.user_id))
+							.limit(1)
+					: [];
+			const token = resolveUtilityApiToken(conn.access_token, owner[0]?.email);
+			if (!token) {
+				summary.utilityapiErrors++;
+				console.warn(
+					JSON.stringify({
+						event: 'cron_utilityapi_token_unavailable',
+						connectionId: conn.id
+					})
+				);
+				continue;
+			}
 
 			try {
 				await syncUtilityApiMeterIncremental(db, {

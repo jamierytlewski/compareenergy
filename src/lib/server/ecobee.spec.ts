@@ -113,6 +113,33 @@ function createEcobeeD1TestDb() {
 }
 
 describe('Ecobee service', () => {
+	it('never recalculates or reassigns another site or ownerless thermostat rows', async () => {
+		const { db, sqlite } = createEcobeeD1TestDb();
+		sqlite
+			.prepare(`
+			INSERT INTO ecobee_runtime_intervals (thermostat_id, site_id, timestamp, comp_cool_1_sec, estimated_kwh)
+			VALUES (?, ?, ?, 300, 99)
+		`)
+			.run('shared', 'site_1', '2026-07-01T12:00:00');
+		sqlite
+			.prepare(`
+			INSERT INTO ecobee_runtime_intervals (thermostat_id, site_id, timestamp, estimated_kwh)
+			VALUES ('shared', 'site_2', '2026-07-01T12:05:00', 88),
+			       ('shared', NULL, '2026-07-01T12:10:00', 77)
+		`)
+			.run();
+		await recalculateEcobeeEstimatedKwh(db, 'site_1', DEFAULT_HVAC_PROFILE, 'shared');
+		const rows = sqlite
+			.prepare('SELECT site_id, estimated_kwh FROM ecobee_runtime_intervals ORDER BY timestamp')
+			.all();
+		expect(rows).toEqual([
+			{ site_id: 'site_1', estimated_kwh: expect.any(Number) },
+			{ site_id: 'site_2', estimated_kwh: 88 },
+			{ site_id: null, estimated_kwh: 77 }
+		]);
+		expect(rows[0]).not.toEqual({ site_id: 'site_1', estimated_kwh: 99 });
+		sqlite.close();
+	});
 	beforeEach(() => {
 		vi.restoreAllMocks();
 	});

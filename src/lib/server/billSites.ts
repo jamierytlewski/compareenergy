@@ -76,8 +76,10 @@ export async function verifyBillOwnership(
 	}
 	const bill = bills[0];
 
-	if (bill.user_email && bill.user_email === userEmail) {
-		return { status: 200 as const, error: null, bill };
+	if (bill.user_email) {
+		return bill.user_email === userEmail
+			? { status: 200 as const, error: null, bill }
+			: { status: 403 as const, error: 'Forbidden: not authorized for this bill', bill: null };
 	}
 
 	const siteMatches = await db

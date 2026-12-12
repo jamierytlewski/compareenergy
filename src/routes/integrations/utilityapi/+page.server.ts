@@ -12,6 +12,7 @@ import { formatDateInTimeZone, toSiteLocalDate } from '#lib/server/timezone.ts';
 import {
 	fetchAndSyncUtilityApiIntervals,
 	fetchUtilityApiMeters,
+	canUseSharedUtilityApiKey,
 	resolveUtilityApiToken,
 	UTILITYAPI_ENV_TOKEN_SENTINEL,
 	type UtilityApiMeter
@@ -34,13 +35,6 @@ function parseMetersMetadata(raw?: string | null): UtilityApiMeter[] {
 	} catch {
 		return [];
 	}
-}
-
-function canUseSharedUtilityApiKey(email: string): boolean {
-	const allowedEmails = env.ALLOWED_EMAILS?.split(',')
-		.map((value) => value.trim().toLowerCase())
-		.filter(Boolean);
-	return allowedEmails?.length === 1 && allowedEmails[0] === email.toLowerCase();
 }
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -178,6 +172,11 @@ export const actions: Actions = {
 
 		const formData = await request.formData();
 		const rawToken = getFormText(formData, 'api_token').trim();
+		if (rawToken === UTILITYAPI_ENV_TOKEN_SENTINEL) {
+			return fail(400, {
+				error: 'Enter a user-owned UtilityAPI token, not a server token marker.'
+			});
+		}
 		let meterUid = getFormText(formData, 'meter_uid').trim();
 		const utilityName = getFormText(formData, 'utility_name').trim();
 
@@ -202,7 +201,7 @@ export const actions: Actions = {
 		}
 
 		let discoveredMeters = parseMetersMetadata(existing?.metadata_json);
-		const effectiveToken = resolveUtilityApiToken(storedToken);
+		const effectiveToken = resolveUtilityApiToken(storedToken, locals.user.email);
 		try {
 			discoveredMeters = await fetchUtilityApiMeters(effectiveToken);
 			if (!meterUid && discoveredMeters[0]?.uid) {
@@ -258,6 +257,11 @@ export const actions: Actions = {
 
 		const formData = await request.formData();
 		const rawToken = getFormText(formData, 'api_token').trim();
+		if (rawToken === UTILITYAPI_ENV_TOKEN_SENTINEL) {
+			return fail(400, {
+				error: 'Enter a user-owned UtilityAPI token, not a server token marker.'
+			});
+		}
 		const db = getDb();
 		const site = await getOrCreateDefaultSite(db, locals.user);
 		const existing = await getUserProviderConnection(db, locals.user.id, 'utilityapi');
@@ -269,7 +273,7 @@ export const actions: Actions = {
 			(env.UTILITY_API_KEY && canUseSharedUtilityApiKey(locals.user.email)
 				? UTILITYAPI_ENV_TOKEN_SENTINEL
 				: '');
-		const effectiveToken = resolveUtilityApiToken(storedToken);
+		const effectiveToken = resolveUtilityApiToken(storedToken, locals.user.email);
 
 		if (!effectiveToken) {
 			return fail(400, {
@@ -280,8 +284,9 @@ export const actions: Actions = {
 
 		try {
 			const meters = await fetchUtilityApiMeters(effectiveToken);
+			const previousUid = existing?.external_account_id || site.utilityapi_meter_uid;
 			const chosenUid =
-				existing?.external_account_id || site.utilityapi_meter_uid || meters[0]?.uid || null;
+				meters.find((meter) => meter.uid === previousUid)?.uid || meters[0]?.uid || null;
 
 			await upsertProviderConnection(db, {
 				userId: locals.user.id,
@@ -292,7 +297,7 @@ export const actions: Actions = {
 				metadataJson: JSON.stringify({ meters })
 			});
 
-			if (chosenUid && !site.utilityapi_meter_uid) {
+			if (chosenUid !== site.utilityapi_meter_uid) {
 				await db
 					.update(sitesTable)
 					.set({ utilityapi_meter_uid: chosenUid, updated_at: new Date().toISOString() })
@@ -327,7 +332,7 @@ export const actions: Actions = {
 			return fail(400, { error: 'Save a UtilityAPI Meter UID before running a backfill.' });
 		}
 
-		const token = resolveUtilityApiToken(connection?.access_token);
+		const token = resolveUtilityApiToken(connection?.access_token, locals.user.email);
 		if (!token) {
 			return fail(400, { error: 'No UtilityAPI token configured.' });
 		}
@@ -350,6 +355,10 @@ export const actions: Actions = {
 		}
 
 		try {
+			const meters = await fetchUtilityApiMeters(token);
+			if (!meters.some((meter) => meter.uid === meterUid)) {
+				return fail(403, { error: 'This UtilityAPI meter is not authorized for your token.' });
+			}
 			const result = await fetchAndSyncUtilityApiIntervals(db, {
 				meterUid,
 				siteId: site.id,

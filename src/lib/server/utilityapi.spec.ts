@@ -4,10 +4,12 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/d1';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import * as schema from '../../db/schema';
+import { env } from 'cloudflare:workers';
 
 vi.mock('cloudflare:workers', () => ({
 	env: {
 		UTILITY_API_KEY: 'env-fallback-token',
+		ALLOWED_EMAILS: 'owner@example.com',
 		UTILITY_API_BASE_URL: 'https://mock.utilityapi.test/api/v2'
 	}
 }));
@@ -72,10 +74,24 @@ describe('UtilityAPI service', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('resolves explicit token vs env fallback sentinel', () => {
+	it('resolves shared tokens only for the sole allowed email and never for missing input', () => {
 		expect(resolveUtilityApiToken('user-token-123')).toBe('user-token-123');
-		expect(resolveUtilityApiToken(UTILITYAPI_ENV_TOKEN_SENTINEL)).toBe('env-fallback-token');
-		expect(resolveUtilityApiToken('')).toBe('env-fallback-token');
+		expect(resolveUtilityApiToken(UTILITYAPI_ENV_TOKEN_SENTINEL)).toBe('');
+		expect(resolveUtilityApiToken('')).toBe('');
+		expect(resolveUtilityApiToken(undefined, 'owner@example.com')).toBe('');
+		expect(resolveUtilityApiToken(UTILITYAPI_ENV_TOKEN_SENTINEL, 'other@example.com')).toBe('');
+		expect(resolveUtilityApiToken(UTILITYAPI_ENV_TOKEN_SENTINEL, 'owner@example.com')).toBe(
+			'env-fallback-token'
+		);
+		const previous = env.ALLOWED_EMAILS;
+		try {
+			env.ALLOWED_EMAILS = 'owner@example.com,other@example.com';
+			expect(resolveUtilityApiToken(UTILITYAPI_ENV_TOKEN_SENTINEL, 'owner@example.com')).toBe('');
+			env.ALLOWED_EMAILS = '';
+			expect(resolveUtilityApiToken(UTILITYAPI_ENV_TOKEN_SENTINEL, 'owner@example.com')).toBe('');
+		} finally {
+			env.ALLOWED_EMAILS = previous;
+		}
 	});
 
 	it('fetches paginated meters from UtilityAPI', async () => {
@@ -222,7 +238,8 @@ describe('UtilityAPI service', () => {
 			meterUid: 'meter_abc',
 			siteId: 'site_1',
 			start: '2026-08-10',
-			end: '2026-08-13'
+			end: '2026-08-13',
+			token: 'owner-token'
 		});
 
 		expect(syncResult.syncedCount).toBe(2);
@@ -230,7 +247,11 @@ describe('UtilityAPI service', () => {
 		expect(syncResult.earliestStart).toBe('2026-08-10T04:00:00.000Z');
 		expect(syncResult.latestEnd).toBe('2026-08-12T05:00:00.000Z');
 
-		await syncUtilityApiMeterIncremental(db, { meterUid: 'meter_abc', siteId: 'site_1' });
+		await syncUtilityApiMeterIncremental(db, {
+			meterUid: 'meter_abc',
+			siteId: 'site_1',
+			token: 'owner-token'
+		});
 		// Incremental sync should start 1 day before latest stored start ('2026-08-12' -> '2026-08-11')
 		expect(fetchMock.mock.calls[2][0]).toContain('start=2026-08-11');
 	});
@@ -248,7 +269,8 @@ describe('UtilityAPI service', () => {
 
 		const res = await fetchAndSyncUtilityApiIntervals(db, {
 			meterUid: 'meter_sec',
-			siteId: 'site_1'
+			siteId: 'site_1',
+			token: 'owner-token'
 		});
 		expect(res.pagesFetched).toBe(1);
 		expect(fetchMock).toHaveBeenCalledTimes(1);

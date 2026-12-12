@@ -148,7 +148,7 @@ export const actions: Actions = {
 
 		const formData = await request.formData();
 		const systemId = getFormString(formData, 'system_id');
-		let systemName = getFormString(formData, 'system_name');
+		let systemName: string;
 
 		if (!systemId) return fail(400, { error: 'Missing system_id' });
 
@@ -157,15 +157,19 @@ export const actions: Actions = {
 
 		if (!tokenRecord) return fail(404, { error: 'No Enphase account connected' });
 
-		if (!systemName) {
-			try {
-				const { accessToken } = await getValidEnphaseToken(db, email);
-				const systemsRes = await getEnphaseSystems(accessToken);
-				const match = systemsRes.systems?.find((s) => String(s.system_id) === systemId);
-				systemName = match?.name || match?.public_name || '';
-			} catch {
-				/* keep existing system_name if Enphase API lookup fails */
+		try {
+			const { accessToken } = await getValidEnphaseToken(db, email);
+			const systemsRes = await getEnphaseSystems(accessToken);
+			const match = systemsRes.systems?.find((s) => String(s.system_id) === systemId);
+			if (!match) {
+				return fail(403, {
+					error: 'The selected Enphase system is not authorized for your account.'
+				});
 			}
+			systemName = match.name || match.public_name || '';
+		} catch (err) {
+			logWarn('enphase_system_verification_failed', { userId: locals.user?.id }, err);
+			return fail(502, { error: 'Could not verify Enphase system ownership. Please try again.' });
 		}
 
 		await updateEnphaseSystem(db, tokenRecord.id, systemId, systemName || undefined);

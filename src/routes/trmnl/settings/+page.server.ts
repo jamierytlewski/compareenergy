@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { error, fail } from '@sveltejs/kit';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { sitesTable, trmnlDevicesTable, userEnergySitesTable } from '../../../db/schema';
 import { getDb } from '#lib/server/db.ts';
 import { logError, logWarn } from '#lib/server/log.ts';
@@ -125,8 +125,6 @@ export const load: PageServerLoad = async ({ url, request, cookies, locals }) =>
 				claimError =
 					'Invalid or expired TRMNL authorization link. Open this page again from your TRMNL plugin settings.';
 			}
-		} else if (!env.TRMNL_CLIENT_ID) {
-			authorizedToClaim = true;
 		} else if (device.energy_site_id) {
 			const [ownedSite, legacyOwnedSite] = await Promise.all([
 				db
@@ -175,14 +173,18 @@ export const load: PageServerLoad = async ({ url, request, cookies, locals }) =>
 		}
 
 		const nowIso = new Date().toISOString();
-		await db
+		const claimed = await db
 			.update(trmnlDevicesTable)
 			.set({
 				user_id: locals.user.id,
 				user_email: locals.user.email,
 				updated_at: nowIso
 			})
-			.where(eq(trmnlDevicesTable.id, device.id));
+			.where(and(eq(trmnlDevicesTable.id, device.id), isNull(trmnlDevicesTable.user_id)))
+			.returning({ id: trmnlDevicesTable.id });
+		if (claimed.length === 0) {
+			throw error(403, 'This TRMNL device has already been claimed. Reload its settings.');
+		}
 		device.user_id = locals.user.id;
 		device.user_email = locals.user.email;
 
@@ -283,20 +285,24 @@ export const actions: Actions = {
 			return fail(404, { error: 'TRMNL device not found.' });
 		}
 
-		if (device.user_id && device.user_id !== locals.user.id) {
+		if (device.user_id !== locals.user.id) {
 			return fail(403, { error: 'Forbidden: you do not own this TRMNL device.' });
 		}
 
-		await db
+		const updated = await db
 			.update(trmnlDevicesTable)
 			.set({
 				view_mode: viewMode,
 				instance_label: instanceLabel,
-				user_id: device.user_id ?? locals.user.id,
-				user_email: device.user_email ?? locals.user.email,
 				updated_at: new Date().toISOString()
 			})
-			.where(eq(trmnlDevicesTable.id, device.id));
+			.where(
+				and(eq(trmnlDevicesTable.id, device.id), eq(trmnlDevicesTable.user_id, locals.user.id))
+			)
+			.returning({ id: trmnlDevicesTable.id });
+		if (updated.length === 0) {
+			return fail(403, { error: 'This TRMNL device is no longer linked to your account.' });
+		}
 
 		return {
 			success: true,

@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
 	ecobeeRuntimeIntervalsTable,
 	hvacEquipmentProfilesTable,
@@ -640,7 +640,7 @@ export async function getHvacEquipmentProfile(
 }
 
 /**
- * Recalculates `estimated_kwh` in SQL for all stored intervals belonging to a site or thermostat.
+ * Recalculates only intervals already owned by the site, optionally narrowing to a thermostat.
  */
 export async function recalculateEcobeeEstimatedKwh(
 	db: AppDb,
@@ -662,10 +662,14 @@ export async function recalculateEcobeeEstimatedKwh(
 		await db
 			.update(ecobeeRuntimeIntervalsTable)
 			.set({
-				site_id: siteId,
 				estimated_kwh: estimatedExpr
 			})
-			.where(eq(ecobeeRuntimeIntervalsTable.thermostat_id, thermostatId));
+			.where(
+				and(
+					eq(ecobeeRuntimeIntervalsTable.site_id, siteId),
+					eq(ecobeeRuntimeIntervalsTable.thermostat_id, thermostatId)
+				)
+			);
 	} else {
 		await db
 			.update(ecobeeRuntimeIntervalsTable)

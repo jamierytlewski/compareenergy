@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gte, lte, or, sql } from 'drizzle-orm';
 import { ecobeeRuntimeIntervalsTable, energyTable } from '../../db/schema';
 import type { AppDb } from './db';
 import { toSiteLocalBucket5Min } from './timezone';
@@ -359,7 +359,7 @@ export async function calibrateHvacWattageFromTesla(
 
 	const ecobeeScope = and(
 		eq(ecobeeRuntimeIntervalsTable.thermostat_id, thermostatId),
-		or(eq(ecobeeRuntimeIntervalsTable.site_id, siteId), isNull(ecobeeRuntimeIntervalsTable.site_id))
+		eq(ecobeeRuntimeIntervalsTable.site_id, siteId)
 	);
 
 	// Bound scan to season-aware windows (latest 120 days + latest cooling/heating seasons if outside)

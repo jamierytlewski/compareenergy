@@ -140,6 +140,10 @@ Configure your optional energy integrations in `.env`:
 - **Ecobee**: `ECOBEE_API_KEY` (or upload CSVs directly through the UI).
 - **TRMNL**: `TRMNL_CLIENT_ID`, `TRMNL_CLIENT_SECRET`.
 
+Tesla site and Enphase system selections must be verified against the connected provider account before they are saved. UtilityAPI's shared server key is available only when `ALLOWED_EMAILS` contains exactly one email and the caller matches it; other users must supply their own token. Blank tokens never implicitly resolve to server credentials, and automated sync rechecks the connection owner's eligibility for shared-key access.
+
+Ecobee CSV identifiers are scoped to the household site unless they match a thermostat authorized by its connected Ecobee account. Runtime queries and recalculation require matching site ownership; unassigned legacy rows are excluded rather than claimed by thermostat ID. Reimport CSVs or resync the provider to restore such history to the correct site. Bills with an explicit owner remain private to that owner regardless of site associations. Unlinked TRMNL devices require a signed management link or an already-owned Tesla site before claiming, including self-hosted deployments; settings writes cannot claim devices.
+
 Enphase's daily history and production-meter intervals are stored separately. Interval sync runs every six hours with a two-hour overlap for late readings; it requires a production meter and the corresponding Enphase API access. The Watt plan allows 1,000 calls per month: hourly daily-summary calls plus four interval calls per day use roughly 840–868 calls, before manual syncs or backfills. Enphase documents a two-year limit for interval telemetry; daily history can extend further.
 
 ### Step 5: Local Development & Testing
