@@ -366,7 +366,33 @@
 		</div>
 		<div class="route-loading-screen" role="status" aria-live="polite">
 			<div class="route-loading-card">
-				<span class="route-loading-spinner" aria-hidden="true"></span>
+				<svg
+					class="route-loading-cycle"
+					width="44"
+					height="36"
+					viewBox="0 0 44 36"
+					fill="none"
+					aria-hidden="true"
+				>
+					<path
+						class="route-cycle-grid"
+						d="M6 6H38V30H6ZM14 6V30M22 6V30M30 6V30M6 14H38M6 22H38"
+					/>
+					<path
+						id="route-cycle-course"
+						class="route-cycle-trail"
+						d="M6 30V6H38V30H14V14H30V22H22"
+						pathLength="100"
+						stroke="currentColor"
+						stroke-width="1.5"
+						stroke-linejoin="round"
+					/>
+					<g class="route-cycle-bike" stroke="currentColor" stroke-width="1.4">
+						<path d="m-4 1 2-3.5h3L4 1Z" fill="currentColor" stroke-linejoin="round" />
+						<circle cx="-3.5" cy="1" r="2" />
+						<circle cx="3.5" cy="1" r="2" />
+					</g>
+				</svg>
 				<span>Loading {navigationTarget}…</span>
 			</div>
 		</div>
@@ -529,13 +555,59 @@
 		letter-spacing: 0.04em;
 	}
 
-	.route-loading-spinner {
-		width: 1rem;
-		height: 1rem;
-		border: 2px solid color-mix(in srgb, var(--color-accent) 24%, transparent);
-		border-top-color: var(--color-accent);
-		border-radius: var(--radius-lg);
-		animation: route-spinner 700ms linear infinite;
+	.route-loading-cycle {
+		flex: none;
+		color: var(--color-accent-text);
+	}
+
+	.route-cycle-grid {
+		stroke: var(--color-border-strong);
+		stroke-opacity: 0.65;
+	}
+
+	.route-cycle-bike {
+		fill: var(--color-surface-elevated);
+		transform: translate(22px, 22px) rotate(180deg);
+	}
+
+	@supports (offset-path: url('#route-cycle-course')) {
+		.route-cycle-bike {
+			transform: none;
+			offset-path: url('#route-cycle-course');
+			offset-anchor: 0 0;
+			offset-distance: 100%;
+		}
+
+		@media (prefers-reduced-motion: no-preference) {
+			.route-cycle-trail,
+			.route-cycle-bike {
+				animation: route-cycle 1.65s linear infinite;
+			}
+
+			.route-cycle-trail {
+				stroke-dasharray: 100;
+			}
+		}
+	}
+
+	@keyframes route-cycle {
+		0% {
+			offset-distance: 0%;
+			stroke-dashoffset: 100;
+		}
+
+		76%,
+		90% {
+			offset-distance: 100%;
+			stroke-dashoffset: 0;
+			opacity: 1;
+		}
+
+		100% {
+			offset-distance: 100%;
+			stroke-dashoffset: 0;
+			opacity: 0;
+		}
 	}
 
 	@keyframes route-progress {
@@ -547,12 +619,6 @@
 		}
 	}
 
-	@keyframes route-spinner {
-		to {
-			transform: rotate(360deg);
-		}
-	}
-
 	@keyframes route-loading-enter {
 		from {
 			opacity: 0;
@@ -561,8 +627,7 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.route-progress-bar,
-		.route-loading-screen,
-		.route-loading-spinner {
+		.route-loading-screen {
 			animation: none;
 		}
 

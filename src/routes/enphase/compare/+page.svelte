@@ -1,13 +1,53 @@
 <script lang="ts">
 	import type { PageProps } from './$types';
 	import { goto } from '$app/navigation';
-	import { buildSolarChart } from '#lib/solarChart.ts';
+	import EnergyChart from '#lib/components/EnergyChart.svelte';
+	import { isRecordedValue, type EnergySeries } from '#lib/charts/energyChart.ts';
 
 	let { data }: PageProps = $props();
-	let chart = $derived(buildSolarChart(data.hourly));
-	let hourLabels = $derived(
-		data.hourly.filter((_, index) => index % 6 === 0 || index === data.hourly.length - 1)
+	type SolarHour = (typeof data.hourly)[number];
+	const hasHourlyReadings = $derived(
+		data.hourly.some((hour) => isRecordedValue(hour.enphaseKwh) || isRecordedValue(hour.teslaKwh))
 	);
+	const hourFormat = $derived(
+		new Intl.DateTimeFormat('en-US', {
+			timeZone: data.profile === 'month' ? 'UTC' : data.timezone,
+			hour: 'numeric'
+		})
+	);
+	const intervalFormat = $derived(
+		new Intl.DateTimeFormat('en-US', {
+			timeZone: data.timezone,
+			hour: 'numeric',
+			minute: '2-digit',
+			timeZoneName: 'shortOffset'
+		})
+	);
+	const hourlySeries = $derived.by((): EnergySeries<SolarHour>[] => {
+		const shared = {
+			rows: data.hourly,
+			x: (_hour: SolarHour, index: number) => index,
+			date: (hour: SolarHour) => intervalTime(hour.start),
+			unit: 'kWh',
+			formatValue: (value: number) => `${value.toFixed(3)} kWh`
+		};
+		return [
+			{
+				...shared,
+				id: 'enphase',
+				label: 'Enphase meter',
+				color: 'var(--color-brand-enphase)',
+				value: (hour) => hour.enphaseKwh
+			},
+			{
+				...shared,
+				id: 'tesla',
+				label: 'Tesla',
+				color: 'var(--color-brand-tesla)',
+				value: (hour) => hour.teslaKwh
+			}
+		];
+	});
 
 	function setRange(newRange: string) {
 		const params = new URLSearchParams({ range: newRange });
@@ -18,20 +58,12 @@
 	}
 
 	function intervalTime(start: string): string {
-		if (data.profile === 'month') return hourLabel(start);
-		return new Intl.DateTimeFormat('en-US', {
-			timeZone: data.timezone,
-			hour: 'numeric',
-			minute: '2-digit',
-			timeZoneName: 'shortOffset'
-		}).format(new Date(start));
+		return (data.profile === 'month' ? hourFormat : intervalFormat).format(new Date(start));
 	}
 
-	function hourLabel(start: string): string {
-		return new Intl.DateTimeFormat('en-US', {
-			timeZone: data.profile === 'month' ? 'UTC' : data.timezone,
-			hour: 'numeric'
-		}).format(new Date(start));
+	function formatChartHour(index: number): string {
+		const hour = data.hourly[index];
+		return hour ? hourFormat.format(new Date(hour.start)) : '';
 	}
 </script>
 
@@ -205,112 +237,35 @@
 			</div>
 		</div>
 		<div class="gw-panel-body space-y-4">
-			<div class="flex flex-wrap items-start justify-between gap-3">
-				<div>
-					<h3 id="hourly-solar-title" class="gw-h3">
-						{data.profile === 'month' ? 'Average hourly production' : 'Hourly production'}
-					</h3>
-					<p class="text-xs text-[var(--color-ink-muted)]">
-						{data.profile === 'month'
-							? 'Average energy per observed hour (kWh)'
-							: 'Energy produced each hour (kWh)'}
-						&middot; {data.profile === 'month' ? data.profileMonth : data.intervalDate}
+			<div>
+				<h3 class="gw-h3">
+					{data.profile === 'month' ? 'Average hourly production' : 'Hourly production'}
+				</h3>
+				<p class="text-xs text-[var(--color-ink-muted)]">
+					{data.profile === 'month'
+						? 'Average energy per observed hour (kWh)'
+						: 'Energy produced each hour (kWh)'}
+					&middot; {data.profile === 'month' ? data.profileMonth : data.intervalDate}
+				</p>
+				{#if data.profile === 'month'}
+					<p class="mt-1 text-xs text-[var(--color-ink-muted)]">
+						Each source averages its complete hours independently; missing hours are excluded.
+						Repeated daylight-saving hours count as separate observations.
 					</p>
-					{#if data.profile === 'month'}
-						<p class="mt-1 text-xs text-[var(--color-ink-muted)]">
-							Each source averages its complete hours independently; missing hours are excluded.
-							Repeated daylight-saving hours count as separate observations.
-						</p>
-					{/if}
-				</div>
-				<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
-					<span class="flex items-center gap-2">
-						<span class="h-0.5 w-5 bg-[var(--color-brand-enphase)]" aria-hidden="true"></span>
-						Enphase meter
-					</span>
-					<span class="flex items-center gap-2">
-						<span
-							class="w-5 border-t-2 border-dashed border-[var(--color-brand-tesla)]"
-							aria-hidden="true"
-						></span>
-						Tesla
-					</span>
-				</div>
+				{/if}
 			</div>
 
-			{#if chart}
-				<div
-					role="img"
-					aria-labelledby="hourly-solar-title"
-					aria-describedby="hourly-solar-description"
-				>
-					<p id="hourly-solar-description" class="sr-only">
-						Line chart of Enphase and Tesla {data.profile === 'month'
-							? 'average energy per local clock hour'
-							: 'energy produced in each complete hour'}. Missing readings create gaps. The hourly
-						values are listed in the table below.
-					</p>
-					<div class="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-2">
-						<div
-							class="flex h-[200px] flex-col justify-between text-right text-xs text-[var(--color-ink-muted)]"
-						>
-							{#each chart.ticks as tick (tick.value)}
-								<span class="gw-mono leading-none">{Number(tick.value.toPrecision(3))}</span>
-							{/each}
-						</div>
-						<svg
-							viewBox="0 0 1000 200"
-							preserveAspectRatio="none"
-							class="h-[200px] w-full overflow-visible"
-							aria-hidden="true"
-						>
-							{#each chart.ticks as tick (tick.value)}
-								<line
-									x1="0"
-									x2="1000"
-									y1={tick.y}
-									y2={tick.y}
-									stroke="var(--color-border)"
-									stroke-width="1"
-									vector-effect="non-scaling-stroke"
-								/>
-							{/each}
-							<path
-								d={chart.enphase.path}
-								fill="none"
-								stroke="var(--color-brand-enphase)"
-								stroke-width="2.5"
-								stroke-linejoin="round"
-								vector-effect="non-scaling-stroke"
-							/>
-							<path
-								d={chart.tesla.path}
-								fill="none"
-								stroke="var(--color-brand-tesla)"
-								stroke-width="2.5"
-								stroke-dasharray="6 4"
-								stroke-linejoin="round"
-								vector-effect="non-scaling-stroke"
-							/>
-							{#each chart.enphase.points as point (point.start)}
-								<circle cx={point.x} cy={point.y} r="3" fill="var(--color-brand-enphase)">
-									<title>Enphase, {intervalTime(point.start)}: {point.value.toFixed(3)} kWh</title>
-								</circle>
-							{/each}
-							{#each chart.tesla.points as point (point.start)}
-								<circle cx={point.x} cy={point.y} r="3" fill="var(--color-brand-tesla)">
-									<title>Tesla, {intervalTime(point.start)}: {point.value.toFixed(3)} kWh</title>
-								</circle>
-							{/each}
-						</svg>
-						<div></div>
-						<div class="mt-2 flex justify-between gap-1 text-xs text-[var(--color-ink-muted)]">
-							{#each hourLabels as hour (hour.start)}
-								<span class="gw-mono">{hourLabel(hour.start)}</span>
-							{/each}
-						</div>
-					</div>
-				</div>
+			{#if hasHourlyReadings}
+				<EnergyChart
+					series={hourlySeries}
+					unit="kWh"
+					xLabel="Local time"
+					countLabel="hours"
+					formatX={formatChartHour}
+					ariaLabel={data.profile === 'month'
+						? `Enphase and Tesla average hourly solar production for ${data.profileMonth} in ${data.timezone}`
+						: `Enphase and Tesla hourly solar production for ${data.intervalDate} in ${data.timezone}`}
+				/>
 				<details class="text-sm">
 					<summary class="cursor-pointer font-semibold text-[var(--color-accent-text)]">
 						View hourly values

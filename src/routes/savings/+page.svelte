@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { PageServerData } from './$types';
 	import { goto, invalidateAll } from '$app/navigation';
+	import EnergyChart from '#lib/components/EnergyChart.svelte';
+	import type { EnergySeries } from '#lib/charts/energyChart.ts';
 	import { attachDialogDismissHandlers, closeModalDialog, openModalDialog } from '#lib/topLayer.ts';
 
 	let { data }: { data: PageServerData } = $props();
@@ -10,19 +12,53 @@
 	const paybackSummary = $derived(data.paybackSummary);
 	const bills = $derived(data.bills);
 
-	// Chronological order (oldest -> newest) for the Monthly Stacked Bar Chart
+	type Bill = (typeof bills)[number];
+	const billAmountFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+	const billAxisFormat = new Intl.NumberFormat('en-US', {
+		style: 'currency',
+		currency: 'USD',
+		maximumFractionDigits: 2,
+		minimumFractionDigits: 0
+	});
 	const chronologicalBills = $derived([...bills].reverse());
-	const maxChartBillValue = $derived(
-		Math.max(
-			100,
-			...chronologicalBills.map((b) =>
-				Math.max(
-					b.counterfactual_bill ?? 0,
-					(b.total_electric_billed ?? 0) + (b.calculated_net_savings ?? 0)
-				)
-			)
-		)
-	);
+	const billSeries = $derived.by((): EnergySeries<Bill>[] => {
+		const shared = {
+			rows: chronologicalBills,
+			x: (_bill: Bill, index: number) => index,
+			date: (bill: Bill) => `${bill.start_date} to ${bill.end_date}`,
+			unit: 'USD',
+			formatValue: (value: number) => billAmountFormat.format(value)
+		};
+		return [
+			{
+				...shared,
+				id: 'actual',
+				label: 'Actual Paid',
+				color: 'var(--color-ink-faint)',
+				value: (bill) => bill.total_electric_billed,
+				stackGroup: 'with-solar'
+			},
+			{
+				...shared,
+				id: 'savings',
+				label: 'Net Solar/PW Savings',
+				color: 'var(--color-route-battery)',
+				value: (bill) => bill.calculated_net_savings,
+				stackGroup: 'with-solar'
+			},
+			{
+				...shared,
+				id: 'counterfactual',
+				label: 'Counterfactual Bill',
+				color: 'var(--color-route-solar)',
+				value: (bill) => bill.counterfactual_bill
+			}
+		];
+	});
+
+	function formatBillStart(index: number): string {
+		return chronologicalBills[index]?.start_date.slice(0, 7) ?? '';
+	}
 
 	// Local UI state
 	let isSavingSettings = $state(false);
@@ -30,7 +66,6 @@
 	let settingsDialogEl = $state<HTMLDialogElement | null>(null);
 	let settingsError = $state<string | null>(null);
 	let settingsSuccess = $state<string | null>(null);
-	let hoveredMonthId = $state<number | null>(null);
 
 	// Editable financial settings
 	let netSystemCost = $state(25000);
@@ -441,95 +476,29 @@
 		</div>
 	</section>
 
-	<!-- Monthly Stacked Bar Chart -->
 	{#if chronologicalBills.length > 0}
 		<section class="gw-panel">
 			<div class="gw-panel-header">
 				<div>
 					<h2 class="gw-h2">Monthly Bill vs. Savings Stacked Comparison</h2>
 					<p class="text-xs text-[var(--color-ink-muted)]">
-						Actual Bill Paid + Net Solar/Battery Savings compared side-by-side with Counterfactual
-						Bill
+						Actual paid and net solar/battery savings share one stack; the estimated bill without
+						solar and battery sits beside it. Negative amounts appear below zero.
 					</p>
-				</div>
-				<div class="flex flex-wrap items-center gap-4 text-xs text-[var(--color-ink-muted)]">
-					<span class="flex items-center gap-1.5">
-						<span class="gw-route-dot bg-[var(--color-ink-faint)]" aria-hidden="true"></span>
-						Actual Paid
-					</span>
-					<span class="flex items-center gap-1.5">
-						<span class="gw-route-dot bg-[var(--color-route-battery)]" aria-hidden="true"></span>
-						Net Solar/PW Savings
-					</span>
-					<span class="flex items-center gap-1.5">
-						<span class="gw-route-dot bg-[var(--color-route-solar)]" aria-hidden="true"></span>
-						Counterfactual Bill
-					</span>
 				</div>
 			</div>
 
-			<div class="gw-panel-body overflow-x-auto">
-				<div class="flex min-w-[520px] items-end gap-4 pt-4 pb-2" style:height="240px">
-					{#each chronologicalBills as bill (bill.id)}
-						{@const actual = Math.max(0, bill.total_electric_billed ?? 0)}
-						{@const saved = Math.max(0, bill.calculated_net_savings ?? 0)}
-						{@const counter = Math.max(0, bill.counterfactual_bill ?? 0)}
-						{@const actualPct = (actual / maxChartBillValue) * 100}
-						{@const savedPct = (saved / maxChartBillValue) * 100}
-						{@const counterPct = (counter / maxChartBillValue) * 100}
-						<button
-							type="button"
-							aria-pressed={hoveredMonthId === bill.id}
-							aria-label={`${bill.start_date.slice(0, 7)}: actual paid $${actual.toFixed(0)}, net saved $${saved.toFixed(0)}, counterfactual $${counter.toFixed(0)}`}
-							onmouseenter={() => (hoveredMonthId = bill.id)}
-							onmouseleave={() => (hoveredMonthId = null)}
-							onfocus={() => (hoveredMonthId = bill.id)}
-							onblur={() => (hoveredMonthId = null)}
-							onclick={() => (hoveredMonthId = hoveredMonthId === bill.id ? null : bill.id)}
-							class="flex h-full flex-1 cursor-pointer flex-col items-center justify-end gap-1.5 rounded-[var(--radius-sm)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]"
-						>
-							<span class="flex h-44 w-full items-end justify-center gap-1.5">
-								<span
-									class="flex h-full w-7 flex-col justify-end overflow-hidden rounded-t-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)]"
-								>
-									<span
-										class="block w-full bg-[var(--color-route-battery)] transition-all"
-										style:height="{Math.min(100, savedPct)}%"
-										title="Net Savings: ${saved.toFixed(2)}"
-									></span>
-									<span
-										class="block w-full bg-[var(--color-ink-faint)] transition-all"
-										style:height="{Math.min(100, actualPct)}%"
-										title="Actual Bill: ${actual.toFixed(2)}"
-									></span>
-								</span>
-								<span
-									class="flex h-full w-4 flex-col justify-end overflow-hidden rounded-t-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)]"
-								>
-									<span
-										class="block w-full bg-[var(--color-route-solar)] transition-all"
-										style:height="{Math.min(100, counterPct)}%"
-										title="Without Solar/PW: ${counter.toFixed(2)}"
-									></span>
-								</span>
-							</span>
-							<span
-								class="gw-mono text-center text-[11px] font-medium text-[var(--color-ink-muted)]"
-							>
-								{bill.start_date.slice(0, 7)}
-							</span>
-							{#if hoveredMonthId === bill.id}
-								<span class="gw-mono text-[11px] font-semibold text-[var(--color-route-battery)]">
-									Saved ${saved.toFixed(0)}
-								</span>
-							{:else}
-								<span class="gw-mono text-[11px] text-[var(--color-ink-faint)]">
-									${actual.toFixed(0)} / ${counter.toFixed(0)}
-								</span>
-							{/if}
-						</button>
-					{/each}
-				</div>
+			<div class="gw-panel-body">
+				<EnergyChart
+					series={billSeries}
+					mode="grouped-stacks"
+					unit="USD"
+					xLabel="Billing period start"
+					countLabel="bills"
+					formatX={formatBillStart}
+					formatY={(value) => billAxisFormat.format(value)}
+					ariaLabel="Monthly actual electric bills and net solar and battery savings compared with estimated bills without solar and battery"
+				/>
 			</div>
 		</section>
 	{/if}

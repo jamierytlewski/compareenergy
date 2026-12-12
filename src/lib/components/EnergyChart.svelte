@@ -2,6 +2,7 @@
 	import { Chart } from '@tanstack/charts/svelte';
 	import {
 		buildEnergyChart,
+		isRecordedValue,
 		type EnergyChartMode,
 		type EnergySeries
 	} from '#lib/charts/energyChart.ts';
@@ -10,22 +11,30 @@
 		series,
 		mode = 'line',
 		unit,
+		xLabel,
+		countLabel = 'days',
 		formatX,
+		formatY,
 		ariaLabel,
 		onfocus
 	}: {
 		series: EnergySeries<T>[];
 		mode?: EnergyChartMode;
 		unit: string;
+		xLabel?: string;
+		countLabel?: string;
 		formatX: (x: number) => string;
+		formatY?: (y: number) => string;
 		ariaLabel: string;
 		onfocus?: (row: T | null) => void;
 	} = $props();
 
 	let hidden = $state<string[]>([]);
 	let visible = $derived(series.filter((item) => !hidden.includes(item.id)));
-	let hasData = $derived(visible.some((item) => item.rows.some((row) => item.value(row) !== null)));
-	let definition = $derived(buildEnergyChart(visible, mode, unit, formatX));
+	let hasData = $derived(
+		visible.some((item) => item.rows.some((row) => isRecordedValue(item.value(row))))
+	);
+	let definition = $derived(buildEnergyChart(visible, mode, unit, formatX, { xLabel, formatY }));
 
 	function toggle(id: string) {
 		hidden = hidden.includes(id) ? hidden.filter((item) => item !== id) : [...hidden, id];
@@ -45,7 +54,8 @@
 				<span class="inline-block h-2.5 w-2.5 rounded-full" style:background={item.color}></span>
 				{item.label}
 				<span class="text-[var(--color-ink-muted)]">
-					({item.rows.filter((row) => item.value(row) !== null).length} days)
+					({item.rows.filter((row) => isRecordedValue(item.value(row))).length}
+					{countLabel})
 				</span>
 			</button>
 		{/each}
@@ -65,8 +75,8 @@
 		</p>
 	{/if}
 	<p class="text-xs text-[var(--color-ink-muted)]">
-		Hover or tap for values. Tab into the chart and use arrow keys to explore; Escape clears focus.
-		Click a legend button to hide or show a series. Missing readings are not zeros.
+		Hover or tap for values. Tab into the chart and use the arrow keys to explore. Click a legend
+		button to hide or show a series. Missing readings are not zeros.
 	</p>
 </div>
 

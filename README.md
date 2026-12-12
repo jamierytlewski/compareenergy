@@ -23,7 +23,7 @@
 1. **4-Way Energy Comparison (`/compare`)**
    - Reconciles telemetry from **Tesla Powerwall** (5-minute CTs), **Enphase v4** (microinverters), **Consumers Energy / UtilityAPI** (revenue smart meter), and **Ecobee** (5-minute HVAC runtime calibrated to kWh).
    - Identifies drift, phantom loads, and instantaneous generation vs. grid draw.
-   - `/compare` and year-over-year use TanStack Charts' native Svelte adapter with responsive axes, grouped value tooltips, touch and keyboard focus, and toggleable series legends. HVAC weather uses a separate right-hand °F axis. Enphase uses teal, distinct from Tesla red, in both light and dark themes.
+   - Web charts use TanStack Charts' native Svelte adapter with responsive axes, grouped value tooltips, touch and keyboard focus, and toggleable series legends. HVAC weather uses a separate right-hand °F axis. Enphase uses teal, distinct from Tesla red, in both light and dark themes.
    - **Year-over-year (`/compare/year-over-year`)** overlays daily readings by calendar date across 2–10 years: December 1 matches December 1 in every year. Defaults to month-to-date through yesterday in the site's timezone; select a past month or custom dates for other windows. Switch the graph between solar, home usage, grid import/export, Ecobee estimated HVAC energy/runtime, outdoor temperature, and estimated 65°F-base heating/cooling degree days. Missing data leaves gaps, with exact daily values and source day coverage below. Summary changes use only matching days with data in both years; degree days use daily mean temperatures, not weather-station observations.
    - The Enphase solar audit (`/enphase/compare`) charts daily hourly production or a month's average production by local clock hour, with observation counts for each source. It compares complete 30-minute periods using 15-minute production-meter readings and Tesla's 5- or 30-minute history. Incomplete hours are excluded rather than filled with zero; repeated daylight-saving hours count as separate observations.
 
@@ -31,6 +31,7 @@
    - Upload utility bills as PDFs directly to **Cloudflare R2**.
    - Automatically extracts Time-of-Use (TOU) tiers, demand charges, and surcharges using fast regex parsers with a **Gemini / Workers AI** fallback.
    - Cross-checks billed kWh against smart meter telemetry and projects real solar + battery ROI break-even dates.
+   - The savings chart stacks actual bills and net savings beside the estimated bill without solar and battery. Tooltips show the full billing period and dollar amounts; negative amounts stay signed and unavailable amounts are omitted.
 
 3. **Ecobee HVAC Auto-Calibration (`/integrations/ecobee`)**
    - Syncs 5-minute `runtimeReport` intervals (or direct Ecobee CSV exports).
@@ -49,7 +50,7 @@
 ## 🛠️ Tech Stack
 
 - **Framework**: SvelteKit 3 + Svelte 5 (Runes)
-- **Language**: TypeScript 7 (`tsgo`)
+- **Language**: TypeScript 7 (`svelte-check --tsgo`, via `@typescript/native`), with TypeScript 6 kept for Svelte tooling that needs the JavaScript compiler API.
 - **Deployment**: Cloudflare Workers (Static Assets, D1 SQLite, R2 Storage, Workers AI, Cron Triggers)
 - **ORM & Migrations**: Drizzle ORM
 - **Authentication**: Better Auth (Google & GitHub OAuth, session management)

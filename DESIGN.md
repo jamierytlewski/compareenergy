@@ -212,6 +212,7 @@ Architectural corners stay disciplined across the system: `2px` sharp radius (`-
 
 - **Desktop Bar:** Sticky `56px` frosted header displaying a custom hexagonal geometric SVG mark + `CompareEnergy`, 5 concise primary routes with `aria-current="page"` bottom `2px` cyan indicators, 2-state theme toggle, `Ask AI` drawer button, and session status.
 - **Mobile Drawer:** Native `<dialog closedby="any">` right-docked top-layer drawer (`100dvh`) with light-dismiss backdrop support across Chromium, Firefox, and Safari.
+- **Route Loading:** A Program Cyan light cycle traces an orthogonal grid beside the live loading message. Reduced motion shows the completed trace without animation.
 
 ### Top-Layer Dialogs & Telemetry Tables
 
