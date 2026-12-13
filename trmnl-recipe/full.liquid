@@ -37,7 +37,7 @@
     <div class="divider--h"></div>
     <div class="flex flex--row flex--stretch-y gap--medium w--full">
       <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
-        <span class="label label--small">{{ range | upcase }} ENPHASE</span>
+        <span class="label label--small">{{ range | upcase | escape }} ENPHASE</span>
         <div class="flex flex--row flex--left flex--bottom gap--xsmall">
           <span class="value value--large value--tnums">{{ solar_compare.range_enphase_kwh | round: 1 }}</span>
           <span class="label" style="padding-bottom: 4px">kWh</span>
@@ -45,7 +45,7 @@
       </div>
       <div class="divider--v" style="align-self: stretch"></div>
       <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
-        <span class="label label--small">{{ range | upcase }} TESLA</span>
+        <span class="label label--small">{{ range | upcase | escape }} TESLA</span>
         <div class="flex flex--row flex--left flex--bottom gap--xsmall">
           <span class="value value--large value--tnums">{{ solar_compare.range_tesla_kwh | round: 1 }}</span>
           <span class="label" style="padding-bottom: 4px">kWh</span>
@@ -54,7 +54,7 @@
       <div class="divider--v" style="align-self: stretch"></div>
       <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
         <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
-          <span class="label label--small">{{ range | upcase }} VARIANCE</span>
+          <span class="label label--small">{{ range | upcase | escape }} VARIANCE</span>
           <span class="label label--small {% if abs_var >= 5 %}label--inverted{% else %}label--outline{% endif %}">{{ solar_compare.delta_kwh | round: 1 }} kWh</span>
         </div>
         <span class="value value--large value--tnums">{% if solar_compare.variance_pct > 0 %}+{% endif %}{{ solar_compare.variance_pct | round: 1 }}%</span>
@@ -78,7 +78,7 @@
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg>
             <span class="label">SYSTEM PAID OFF</span>
           </div>
-          <span class="label label--small label--outline">EST. {{ savings.estimated_break_even_date }}</span>
+          <span class="label label--small label--outline">EST. {{ savings.estimated_break_even_date | escape }}</span>
         </div>
         <span class="value value--xlarge value--tnums">{{ paid_pct | round: 1 }}%</span>
         <div class="flex flex--col flex--left flex--top gap--xsmall w--full">
@@ -183,7 +183,7 @@
       <div class="flex flex--col flex--left flex--between gap--small" style="flex: 1.2">
         <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
           <span class="label">SOLAR TODAY (ENP / TES)</span>
-          <span class="label label--small label--outline">{% if solar_compare.variance_pct > 0 %}+{% endif %}{{ solar_compare.variance_pct | round: 1 }}% {{ range | upcase }}</span>
+          <span class="label label--small label--outline">{% if solar_compare.variance_pct > 0 %}+{% endif %}{{ solar_compare.variance_pct | round: 1 }}% {{ range | upcase | escape }}</span>
         </div>
         <div class="flex flex--row flex--left flex--bottom gap--xsmall">
           <span class="value value--xlarge value--tnums">{{ solar_compare.today_enphase_kwh | round: 1 }} / {{ solar_compare.today_tesla_kwh | round: 1 }}</span>
@@ -201,7 +201,7 @@
     <div class="divider--h"></div>
     <div class="flex flex--row flex--stretch-y gap--medium w--full">
       <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
-        <span class="label label--small">GRID IMPORT ({{ range | upcase }} UTIL / TES)</span>
+        <span class="label label--small">GRID IMPORT ({{ range | upcase | escape }} UTIL / TES)</span>
         <div class="flex flex--row flex--left flex--bottom gap--xsmall">
           <span class="value value--large value--tnums">{{ grid_compare.range_utility_import_kwh | round: 0 }} / {{ grid_compare.range_tesla_import_kwh | round: 0 }}</span>
           <span class="label" style="padding-bottom: 4px">kWh</span>

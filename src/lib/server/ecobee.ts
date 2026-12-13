@@ -6,6 +6,7 @@ import {
 	type HvacEquipmentProfile
 } from '../../db/schema';
 import type { AppDb } from './db';
+import { logError } from './log';
 import { getUserProviderConnection, upsertProviderConnection } from './sites';
 
 export const ECOBEE_API_BASE_URL = 'https://api.ecobee.com';
@@ -104,7 +105,8 @@ export async function requestEcobeePin(apiKey?: string | null): Promise<EcobeePi
 
 	if (!res.ok) {
 		const errText = await res.text();
-		throw new Error(`Ecobee PIN request failed (${res.status}): ${errText}`);
+		logError('ecobee_pin_request_failed', { status: res.status, body: errText.slice(0, 500) });
+		throw new Error(`Ecobee PIN request failed (${res.status})`);
 	}
 
 	return (await res.json()) as EcobeePinResponse;
@@ -134,7 +136,8 @@ export async function exchangeEcobeePin(
 
 	if (!res.ok) {
 		const errText = await res.text();
-		throw new Error(`Ecobee token exchange failed (${res.status}): ${errText}`);
+		logError('ecobee_token_exchange_failed', { status: res.status, body: errText.slice(0, 500) });
+		throw new Error(`Ecobee token exchange failed (${res.status})`);
 	}
 
 	return (await res.json()) as EcobeeTokenResponse;
@@ -164,7 +167,8 @@ export async function refreshEcobeeToken(
 
 	if (!res.ok) {
 		const errText = await res.text();
-		throw new Error(`Ecobee token refresh failed (${res.status}): ${errText}`);
+		logError('ecobee_token_refresh_failed', { status: res.status, body: errText.slice(0, 500) });
+		throw new Error(`Ecobee token refresh failed (${res.status})`);
 	}
 
 	return (await res.json()) as EcobeeTokenResponse;
@@ -194,7 +198,11 @@ export async function fetchEcobeeThermostats(accessToken: string): Promise<Ecobe
 
 	if (!res.ok) {
 		const errText = await res.text();
-		throw new Error(`Ecobee thermostat discovery failed (${res.status}): ${errText}`);
+		logError('ecobee_thermostat_discovery_failed', {
+			status: res.status,
+			body: errText.slice(0, 500)
+		});
+		throw new Error(`Ecobee thermostat discovery failed (${res.status})`);
 	}
 
 	const payload = (await res.json()) as { thermostatList?: EcobeeThermostat[] };
@@ -783,9 +791,13 @@ export async function fetchEcobeeRuntimeRange(
 
 		if (!res.ok) {
 			const errText = await res.text();
-			throw new Error(
-				`Ecobee runtimeReport failed (${res.status}) for ${chunk.startDate}..${chunk.endDate}: ${errText}`
-			);
+			logError('ecobee_runtime_report_failed', {
+				status: res.status,
+				startDate: chunk.startDate,
+				endDate: chunk.endDate,
+				body: errText.slice(0, 500)
+			});
+			throw new Error(`Ecobee runtimeReport failed (${res.status})`);
 		}
 
 		const data = (await res.json()) as {

@@ -3,10 +3,10 @@ import { eq } from 'drizzle-orm';
 import { providerConnectionsTable } from '../../../../db/schema';
 import { getDb } from '#lib/server/db.ts';
 import { ECOBEE_MAX_DAYS_PER_REPORT, fetchEcobeeRuntimeRange } from '#lib/server/ecobee.ts';
+import { logError } from '#lib/server/log.ts';
 import { getOrCreateDefaultSite, getUserProviderConnection } from '#lib/server/sites.ts';
+import { isValidIsoDate } from '#lib/server/validation.ts';
 import type { RequestHandler } from './$types';
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Backfills a single <=31-day Ecobee runtimeReport chunk. The client calls this
@@ -16,18 +16,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.user) return json({ error: 'Authentication required' }, { status: 401 });
 
 	const body = (await request.json().catch(() => null)) as {
-		startDate?: string;
-		endDate?: string;
+		startDate?: unknown;
+		endDate?: unknown;
 	} | null;
-	const startDate = body?.startDate ?? '';
-	const endDate = body?.endDate ?? '';
+	const startDate = body?.startDate;
+	const endDate = body?.endDate;
 
-	if (!DATE_RE.test(startDate) || !DATE_RE.test(endDate) || startDate > endDate) {
+	if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate) || startDate > endDate) {
 		return json({ error: 'Invalid date range.' }, { status: 400 });
 	}
 	const spanDays =
 		(Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000 + 1;
-	if (spanDays > ECOBEE_MAX_DAYS_PER_REPORT) {
+	if (!Number.isFinite(spanDays) || spanDays < 1 || spanDays > ECOBEE_MAX_DAYS_PER_REPORT) {
 		return json({ error: `Chunk exceeds ${ECOBEE_MAX_DAYS_PER_REPORT} days.` }, { status: 400 });
 	}
 
@@ -60,9 +60,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 		return json({ syncedCount: result.syncedCount });
 	} catch (err) {
-		return json(
-			{ error: err instanceof Error ? err.message : 'Ecobee backfill chunk failed.' },
-			{ status: 500 }
-		);
+		logError('ecobee_backfill_chunk_failed', { userId: locals.user.id }, err);
+		return json({ error: 'Ecobee backfill chunk failed.' }, { status: 500 });
 	}
 };

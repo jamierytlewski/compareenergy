@@ -3,25 +3,43 @@ import { json, type RequestHandler } from '@sveltejs/kit';
 import { askEnergyAgent, type EnergyAgentHistoryMessage } from '#lib/server/ai/energyAgent.ts';
 import { getDb } from '#lib/server/db.ts';
 import { logError } from '#lib/server/log.ts';
+import { checkRateLimit } from '#lib/server/rateLimit.ts';
+import { isPlainObject, readBoundedText } from '#lib/server/validation.ts';
+
+const MAX_ASK_BYTES = 64 * 1024;
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.user?.id || !locals.user?.email) {
 		return json({ error: 'Unauthorized: sign in or provide a valid API token' }, { status: 401 });
 	}
 
-	let body: {
-		question?: unknown;
-		history?: unknown;
-		siteId?: unknown;
-	};
+	const rl = checkRateLimit(`ai_ask:${locals.user.id}`, {
+		limit: 20,
+		windowMs: 5 * 60_000
+	});
+	if (!rl.allowed) {
+		return json(
+			{ error: 'Rate limit exceeded. Please wait before asking another question.' },
+			{ status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+		);
+	}
 
+	const rawBody = await readBoundedText(request, MAX_ASK_BYTES);
+	if (rawBody === null) {
+		return json({ error: 'Request payload exceeds 64 KB limit' }, { status: 413 });
+	}
+
+	let parsed: unknown;
 	try {
-		body = (await request.json()) as typeof body;
+		parsed = JSON.parse(rawBody);
 	} catch {
 		return json({ error: 'Invalid JSON request body' }, { status: 400 });
 	}
+	if (!isPlainObject(parsed)) {
+		return json({ error: 'Invalid JSON request body' }, { status: 400 });
+	}
 
-	const question = typeof body.question === 'string' ? body.question.trim() : '';
+	const question = typeof parsed.question === 'string' ? parsed.question.trim() : '';
 	if (!question) {
 		return json({ error: 'Question is required' }, { status: 400 });
 	}
@@ -29,8 +47,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'Question must be 2,000 characters or fewer' }, { status: 400 });
 	}
 
-	const history: EnergyAgentHistoryMessage[] = Array.isArray(body.history)
-		? body.history
+	const history: EnergyAgentHistoryMessage[] = Array.isArray(parsed.history)
+		? parsed.history
 				.filter(
 					(m): m is EnergyAgentHistoryMessage =>
 						Boolean(m) &&
@@ -44,7 +62,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				.map((m) => ({ role: m.role, content: m.content.trim().slice(0, 2000) }))
 		: [];
 
-	const siteId = typeof body.siteId === 'string' ? body.siteId.trim() : null;
+	const siteId = typeof parsed.siteId === 'string' ? parsed.siteId.trim() : null;
 
 	try {
 		const db = getDb();
@@ -67,7 +85,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json(result);
 	} catch (err: unknown) {
 		logError('ask_energy_ai_failed', { siteId }, err);
-		const message = err instanceof Error ? err.message : 'Failed to answer energy question';
-		return json({ error: message }, { status: 500 });
+		return json({ error: 'Failed to answer energy question' }, { status: 500 });
 	}
 };

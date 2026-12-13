@@ -5,6 +5,7 @@ import { calculateBillSavings } from '#lib/savingsEngine.ts';
 import { resolveBillSiteCalculationContext } from '#lib/server/billSites.ts';
 import { getDb } from '#lib/server/db.ts';
 import { logError } from '#lib/server/log.ts';
+import { isPlainObject } from '#lib/server/validation.ts';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	try {
@@ -14,14 +15,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			return json({ error: 'Unauthorized: login required' }, { status: 401 });
 		}
 
-		let body: { site_id?: string };
+		let parsedBody: unknown;
 		try {
-			body = (await request.json()) as { site_id?: string };
+			parsedBody = await request.json();
 		} catch {
 			return json({ error: 'Invalid JSON request body' }, { status: 400 });
 		}
+		if (!isPlainObject(parsedBody)) {
+			return json({ error: 'Invalid JSON request body' }, { status: 400 });
+		}
 
-		const siteId = typeof body?.site_id === 'string' ? body.site_id.trim() : '';
+		const siteId = typeof parsedBody.site_id === 'string' ? parsedBody.site_id.trim() : '';
 		if (!siteId) {
 			return json({ error: 'Missing site_id' }, { status: 400 });
 		}
@@ -76,7 +80,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		});
 	} catch (err: unknown) {
 		logError('bills_recalculate_all_failed', undefined, err);
-		const message = err instanceof Error ? err.message : 'Failed to recalculate bills';
-		return json({ error: message }, { status: 500 });
+		return json({ error: 'Failed to recalculate bills' }, { status: 500 });
 	}
 };

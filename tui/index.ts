@@ -4,6 +4,7 @@ import {
 	createDemoDashboardData,
 	renderFullScreen,
 	renderOnceSnapshot,
+	sanitizeTerminalText,
 	type TuiAskMessage,
 	type TuiDashboardPayload,
 	type TuiTab
@@ -48,6 +49,7 @@ export function parseCliArgs(argv: string[]): TuiCliOptions {
 	let token = runtimeProcess.env.COMPARE_ENERGY_TOKEN || '';
 	let range = '30d';
 
+	let tokenFromFlag = false;
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
 		if (arg === '--demo') demo = true;
@@ -63,13 +65,21 @@ export function parseCliArgs(argv: string[]): TuiCliOptions {
 			url = arg.slice(6);
 		} else if (arg === '--token' && argv[i + 1]) {
 			token = argv[++i];
+			tokenFromFlag = true;
 		} else if (arg.startsWith('--token=')) {
 			token = arg.slice(8);
+			tokenFromFlag = true;
 		} else if (arg === '--range' && argv[i + 1]) {
 			range = argv[++i];
 		} else if (arg.startsWith('--range=')) {
 			range = arg.slice(8);
 		}
+	}
+
+	if (tokenFromFlag) {
+		console.warn(
+			'Warning: --token exposes credentials in shell history and process listings; prefer COMPARE_ENERGY_TOKEN.'
+		);
 	}
 
 	return {
@@ -99,6 +109,23 @@ Options:
   -h, --help          Show this help text`);
 }
 
+function assertSafeServerUrl(rawUrl: string): string {
+	let parsed: URL;
+	try {
+		parsed = new URL(rawUrl);
+	} catch {
+		throw new Error(`Invalid CompareEnergy URL: ${sanitizeTerminalText(rawUrl)}`);
+	}
+	const host = parsed.hostname.toLowerCase();
+	const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+	if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
+		throw new Error(
+			'Refusing to send API bearer token over unencrypted HTTP to a non-localhost host. Use https://.'
+		);
+	}
+	return parsed.toString().replace(/\/+$/, '');
+}
+
 async function fetchDashboard(opts: TuiCliOptions): Promise<TuiDashboardPayload> {
 	if (opts.demo) {
 		return createDemoDashboardData();
@@ -109,7 +136,8 @@ async function fetchDashboard(opts: TuiCliOptions): Promise<TuiDashboardPayload>
 		);
 	}
 
-	const res = await fetch(`${opts.url}/api/tui/dashboard?range=${encodeURIComponent(opts.range)}`, {
+	const baseUrl = assertSafeServerUrl(opts.url);
+	const res = await fetch(`${baseUrl}/api/tui/dashboard?range=${encodeURIComponent(opts.range)}`, {
 		headers: {
 			Authorization: `Bearer ${opts.token}`,
 			Accept: 'application/json'
@@ -118,10 +146,27 @@ async function fetchDashboard(opts: TuiCliOptions): Promise<TuiDashboardPayload>
 
 	if (!res.ok) {
 		const text = await res.text();
-		throw new Error(`Dashboard API failed (${res.status}): ${text}`);
+		throw new Error(
+			`Dashboard API failed (${res.status}): ${sanitizeTerminalText(text).slice(0, 300)}`
+		);
 	}
 
 	return (await res.json()) as TuiDashboardPayload;
+}
+
+interface AskEnergyApiResponse {
+	answer?: string;
+	toolsUsed?: string[];
+	provider?: string;
+	error?: string;
+}
+
+function parseAskPayload(rawText: string): AskEnergyApiResponse | null {
+	try {
+		return JSON.parse(rawText) as AskEnergyApiResponse;
+	} catch {
+		return null;
+	}
 }
 
 async function askEnergyApi(
@@ -139,7 +184,8 @@ async function askEnergyApi(
 		);
 	}
 
-	const res = await fetch(`${opts.url}/api/ai/ask`, {
+	const baseUrl = assertSafeServerUrl(opts.url);
+	const res = await fetch(`${baseUrl}/api/ai/ask`, {
 		method: 'POST',
 		headers: {
 			Authorization: `Bearer ${opts.token}`,
@@ -151,21 +197,19 @@ async function askEnergyApi(
 		})
 	});
 
-	const payload = (await res.json()) as {
-		answer?: string;
-		toolsUsed?: string[];
-		provider?: string;
-		error?: string;
-	};
+	const rawText = await res.text();
+	const payload = parseAskPayload(rawText);
 
-	if (!res.ok || !payload.answer) {
-		throw new Error(payload.error || `Ask Energy API failed (${res.status})`);
+	if (!res.ok || !payload?.answer) {
+		throw new Error(
+			sanitizeTerminalText(payload?.error) || `Ask Energy API failed (${res.status})`
+		);
 	}
 
 	return {
-		answer: payload.answer,
-		toolsUsed: payload.toolsUsed ?? [],
-		provider: payload.provider ?? 'ai'
+		answer: sanitizeTerminalText(payload.answer, true),
+		toolsUsed: (payload.toolsUsed ?? []).map((t) => sanitizeTerminalText(t)),
+		provider: sanitizeTerminalText(payload.provider) || 'ai'
 	};
 }
 
@@ -338,8 +382,10 @@ async function main() {
 
 	if (opts.ask) {
 		const res = await askEnergyApi(opts, opts.ask, []);
-		console.log(res.answer);
-		console.log(`\n[provider: ${res.provider} | tools: ${res.toolsUsed.join(', ') || 'none'}]`);
+		console.log(sanitizeTerminalText(res.answer, true));
+		console.log(
+			`\n[provider: ${sanitizeTerminalText(res.provider)} | tools: ${res.toolsUsed.map((t) => sanitizeTerminalText(t)).join(', ') || 'none'}]`
+		);
 		return;
 	}
 

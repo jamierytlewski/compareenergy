@@ -50,7 +50,6 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 		});
 	} catch (err: unknown) {
 		logError('bill_pdf_stream_failed', { billId: params.id ?? null }, err);
-		const message = err instanceof Error ? err.message : 'Failed to fetch bill PDF';
-		return json({ error: message }, { status: 500 });
+		return json({ error: 'Failed to fetch bill PDF' }, { status: 500 });
 	}
 };

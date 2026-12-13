@@ -49,6 +49,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 				.select({
 					id: apiTokensTable.id,
 					name: apiTokensTable.name,
+					scopes: apiTokensTable.scopes,
+					expires_at: apiTokensTable.expires_at,
 					last_used_at: apiTokensTable.last_used_at,
 					created_at: apiTokensTable.created_at
 				})
@@ -148,6 +150,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 export const actions: Actions = {
 	create_token: async ({ request, locals }) => {
 		if (!locals.user) return fail(401, { error: 'Authentication required' });
+		if (locals.session?.id.startsWith('api_token_')) {
+			return fail(403, { error: 'API tokens cannot create other API tokens' });
+		}
 
 		const formData = await request.formData();
 		const rawName = formData.get('name');
@@ -160,13 +165,17 @@ export const actions: Actions = {
 		const rawToken = generateApiToken();
 		const tokenHash = await sha256Hex(rawToken);
 		const id = crypto.randomUUID();
+		const now = new Date();
+		const expiresAt = new Date(now.getTime() + 180 * 86_400_000).toISOString();
 
 		await db.insert(apiTokensTable).values({
 			id,
 			user_id: locals.user.id,
 			name,
 			token_hash: tokenHash,
-			created_at: new Date().toISOString()
+			scopes: 'tui:read,ai:ask',
+			expires_at: expiresAt,
+			created_at: now.toISOString()
 		});
 
 		return {
@@ -178,6 +187,9 @@ export const actions: Actions = {
 
 	revoke_token: async ({ request, locals }) => {
 		if (!locals.user) return fail(401, { error: 'Authentication required' });
+		if (locals.session?.id.startsWith('api_token_')) {
+			return fail(403, { error: 'API tokens cannot revoke API tokens' });
+		}
 
 		const formData = await request.formData();
 		const rawTokenId = formData.get('token_id');

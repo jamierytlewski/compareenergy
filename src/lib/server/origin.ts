@@ -91,28 +91,19 @@ export function resolveRequestOrigin(
 		const xForwardedProto = firstHeaderValue(headers.get('x-forwarded-proto')).toLowerCase();
 		const forwarded = parseForwardedHeader(headers.get('forwarded'));
 		const cfVisitorScheme = parseCfVisitorScheme(headers.get('cf-visitor'));
-		const originUrl = parseUrlSafe(headers.get('origin'));
-		const refererUrl = parseUrlSafe(headers.get('referer'));
 
-		// 1. Upgrade scheme http: -> https: only; never downgrade https: -> http:.
-		if (
-			xForwardedProto === 'https' ||
-			forwarded.proto === 'https' ||
-			cfVisitorScheme === 'https' ||
-			(originUrl?.hostname === hostname && originUrl.protocol === 'https:') ||
-			(refererUrl?.hostname === hostname && refererUrl.protocol === 'https:')
-		) {
+		// 1. Upgrade scheme http: -> https: from proxy headers only; never trust client Origin/Referer.
+		if (xForwardedProto === 'https' || forwarded.proto === 'https' || cfVisitorScheme === 'https') {
 			protocol = 'https:';
 		}
 
-		// 2. Respect public host & port only from trusted or same-hostname sources.
+		// 2. Respect public host & port only from trusted or same-hostname forwarded headers.
 		const rawForwardedHost =
 			firstHeaderValue(headers.get('x-forwarded-host')) || forwarded.host || '';
 		const forwardedHostUrl = rawForwardedHost
 			? parseUrlSafe(`${protocol}//${rawForwardedHost}`)
 			: null;
 
-		let portFromSameHostUrl = false;
 		let portExplicitlySetByForwardedHost = false;
 
 		if (
@@ -124,16 +115,10 @@ export function resolveRequestOrigin(
 			if (forwardedHostUrl.port) {
 				portExplicitlySetByForwardedHost = true;
 			}
-		} else if (originUrl && originUrl.hostname === hostname && originUrl.protocol === protocol) {
-			port = originUrl.port;
-			portFromSameHostUrl = true;
-		} else if (refererUrl && refererUrl.hostname === hostname && refererUrl.protocol === protocol) {
-			port = refererUrl.port;
-			portFromSameHostUrl = true;
 		}
 
 		const xForwardedPort = parseValidPort(headers.get('x-forwarded-port'));
-		if (xForwardedPort && !portFromSameHostUrl && !portExplicitlySetByForwardedHost) {
+		if (xForwardedPort && !portExplicitlySetByForwardedHost) {
 			if (
 				(protocol === 'https:' && xForwardedPort === '443') ||
 				(protocol === 'http:' && xForwardedPort === '80')

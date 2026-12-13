@@ -26,7 +26,7 @@
 			<span class="gw-badge gw-badge-tesla">Energy Telemetry</span>
 		</div>
 		<div class="gw-panel-body space-y-4">
-			{#if data.teslaClientId}
+			{#if data.hasTeslaClientId}
 				<p class="text-sm text-[var(--color-ink-muted)]">
 					You will be redirected to Tesla to grant read access to your Powerwall energy site data
 					and offline refresh tokens.

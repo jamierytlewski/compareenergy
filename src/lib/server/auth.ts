@@ -9,6 +9,13 @@ import * as schema from '../../db/schema';
 import { getDb } from './db';
 import { parseOriginList, resolveRequestOrigin } from './origin';
 
+function isDevOrTestRuntime(): boolean {
+	return (
+		Boolean(import.meta.env?.DEV) ||
+		(typeof process !== 'undefined' && process.env?.NODE_ENV === 'test')
+	);
+}
+
 function parseAllowedEmails(raw?: string): Set<string> | null {
 	if (!raw || !raw.trim()) return null;
 	const list = raw
@@ -20,7 +27,13 @@ function parseAllowedEmails(raw?: string): Set<string> | null {
 
 export function isEmailAllowed(email: string | null | undefined): boolean {
 	const allowed = parseAllowedEmails(env.ALLOWED_EMAILS);
-	if (!allowed) return true;
+	if (!allowed) {
+		// Fail closed in production unless open registration is explicitly opted in.
+		if (!isDevOrTestRuntime() && env.ALLOW_OPEN_REGISTRATION !== 'true') {
+			return false;
+		}
+		return Boolean(email?.trim());
+	}
 	const normalized = email?.trim().toLowerCase();
 	if (!normalized) return false;
 	return allowed.has(normalized);
@@ -58,9 +71,7 @@ export function createAuth(requestOriginOrUrl?: string | URL, request?: Request)
 		};
 	}
 
-	const isDevOrTest =
-		Boolean(import.meta.env?.DEV) ||
-		(typeof process !== 'undefined' && process.env?.NODE_ENV === 'test');
+	const isDevOrTest = isDevOrTestRuntime();
 	const secret =
 		env.BETTER_AUTH_SECRET || (isDevOrTest ? 'compareenergy-dev-secret-replace-in-production' : '');
 	if (!secret) {
@@ -99,7 +110,7 @@ export function createAuth(requestOriginOrUrl?: string | URL, request?: Request)
 			user: {
 				create: {
 					before: async (userRecord) => {
-						if (!isEmailAllowed(userRecord.email)) {
+						if (!userRecord.emailVerified || !isEmailAllowed(userRecord.email)) {
 							throw new APIError('FORBIDDEN', {
 								message: 'This CompareEnergy instance is restricted to authorized household emails.'
 							});
@@ -111,11 +122,11 @@ export function createAuth(requestOriginOrUrl?: string | URL, request?: Request)
 				create: {
 					before: async (sessionRecord) => {
 						const [userRow] = await db
-							.select({ email: schema.user.email })
+							.select({ email: schema.user.email, emailVerified: schema.user.emailVerified })
 							.from(schema.user)
 							.where(eq(schema.user.id, sessionRecord.userId))
 							.limit(1);
-						if (!isEmailAllowed(userRow?.email)) {
+						if (!userRow?.emailVerified || !isEmailAllowed(userRow.email)) {
 							throw new APIError('FORBIDDEN', {
 								message: 'This CompareEnergy instance is restricted to authorized household emails.'
 							});

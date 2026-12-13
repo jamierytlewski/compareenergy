@@ -47,19 +47,15 @@ export function isCsrfForbidden(
 		return false;
 	}
 
-	if (!canSkipPreflight(request)) {
-		return false;
-	}
-
 	const selfOrigin = resolveRequestOrigin(url, request, trustedOrigins);
 	const requestOrigin = request.headers.get('origin');
 
-	if (requestOrigin === selfOrigin) {
-		return false;
-	}
-	if (requestOrigin !== null && trustedOrigins.includes(requestOrigin)) {
-		return false;
+	// Always reject an explicit untrusted Origin header on mutating requests, regardless of Content-Type.
+	if (requestOrigin !== null) {
+		return requestOrigin !== selfOrigin && !trustedOrigins.includes(requestOrigin);
 	}
 
-	return true;
+	// Without an Origin header, block simple-content-type requests (HTML forms / text/plain)
+	// while permitting non-simple browser APIs or non-browser JSON clients.
+	return canSkipPreflight(request);
 }

@@ -1,13 +1,19 @@
+import { env } from 'cloudflare:workers';
 import { redirect, type RequestHandler } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import { saveEnphaseToken } from '../../../db/enphase';
+import { sitesTable } from '../../../db/schema';
 import { exchangeEnphaseCode, getEnphaseSystems, resolveRedirectUri } from '#lib/enphase.ts';
 import { verifySecretConstantTime } from '#lib/server/crypto.ts';
 import { getDb } from '#lib/server/db.ts';
 import { logError, logWarn } from '#lib/server/log.ts';
+import { isHttpsOrigin, parseOriginList, resolveRequestOrigin } from '#lib/server/origin.ts';
+import { getOrCreateDefaultSite, upsertProviderConnection } from '#lib/server/sites.ts';
 
 export const GET: RequestHandler = async ({ url, request, cookies, locals }) => {
 	const email = locals.user?.email;
-	if (!email) {
+	const userId = locals.user?.id;
+	if (!email || !userId) {
 		throw redirect(303, '/login?redirect=/enphase');
 	}
 
@@ -16,7 +22,7 @@ export const GET: RequestHandler = async ({ url, request, cookies, locals }) => 
 
 	if (error) {
 		logError('enphase_oauth_error_callback', { oauthError: error });
-		throw redirect(303, `/enphase?error=${encodeURIComponent(error)}`);
+		throw redirect(303, '/enphase?error=oauth_error');
 	}
 
 	const expectedState = cookies.get('enphase_oauth_state');
@@ -25,14 +31,19 @@ export const GET: RequestHandler = async ({ url, request, cookies, locals }) => 
 
 	const isValidState = await verifySecretConstantTime(incomingState, expectedState);
 	if (!isValidState) {
-		throw redirect(303, `/enphase?error=Invalid+or+missing+OAuth+state`);
+		throw redirect(303, '/enphase?error=oauth_state');
 	}
 
 	if (!code) {
-		throw redirect(303, `/enphase?error=Missing+authorization+code`);
+		throw redirect(303, '/enphase?error=missing_code');
 	}
 
 	const redirectUri = resolveRedirectUri(url, request);
+	const origin = resolveRequestOrigin(
+		url,
+		request,
+		parseOriginList([env.TRUSTED_ORIGINS, env.BETTER_AUTH_URL, env.ORIGIN])
+	);
 
 	try {
 		const tokenData = await exchangeEnphaseCode(code, redirectUri);
@@ -64,11 +75,32 @@ export const GET: RequestHandler = async ({ url, request, cookies, locals }) => 
 			expires_at: expiresAt
 		});
 
+		const defaultSite = await getOrCreateDefaultSite(db, {
+			id: userId,
+			email,
+			name: locals.user?.name
+		});
+		if (primarySystemId) {
+			await db
+				.update(sitesTable)
+				.set({ enphase_system_id: primarySystemId, updated_at: new Date().toISOString() })
+				.where(eq(sitesTable.id, defaultSite.id));
+		}
+		await upsertProviderConnection(db, {
+			userId,
+			siteId: defaultSite.id,
+			provider: 'enphase',
+			externalAccountId: primarySystemId,
+			accessToken: tokenData.access_token,
+			refreshToken: tokenData.refresh_token,
+			expiresAt
+		});
+
 		if (primarySystemId) {
 			cookies.set('enphase_system_id', primarySystemId, {
 				path: '/',
 				httpOnly: true,
-				secure: url.protocol === 'https:',
+				secure: isHttpsOrigin(origin),
 				sameSite: 'lax',
 				maxAge: 60 * 60 * 24 * 365
 			});
@@ -76,11 +108,18 @@ export const GET: RequestHandler = async ({ url, request, cookies, locals }) => 
 
 		throw redirect(
 			303,
-			`/enphase?connected=true${primarySystemId ? `&system_id=${primarySystemId}` : ''}`
+			`/enphase?connected=true${primarySystemId ? `&system_id=${encodeURIComponent(primarySystemId)}` : ''}`
 		);
-	} catch (err: any) {
-		if (err?.status === 303) throw err;
+	} catch (err: unknown) {
+		if (
+			typeof err === 'object' &&
+			err !== null &&
+			'status' in err &&
+			(err as { status: number }).status === 303
+		) {
+			throw err;
+		}
 		logError('enphase_callback_failed', undefined, err);
-		throw redirect(303, '/enphase?error=Token+exchange+failed');
+		throw redirect(303, '/enphase?error=token_exchange');
 	}
 };

@@ -3,6 +3,6 @@
 	"compilerOptions": {
 		"strict": true
 	},
-	"include": ["src", "test", "scripts", "*"],
+	"include": ["src", "test", "scripts", "*", ".cloudflare/types"],
 	"exclude": ["src/service-worker"]
 }

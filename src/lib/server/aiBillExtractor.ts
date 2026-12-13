@@ -1,5 +1,9 @@
 import { GoogleGenAI, Type, type Schema } from '@google/genai';
 import type { ParsedBill, ParsedBillCharge } from '../billParser';
+import { logError } from './log';
+import { isValidIsoDate } from './validation';
+
+const MAX_EXTRACTED_CHARGES = 200;
 
 export type AiBillParserSource = 'gemini' | 'workers_ai';
 
@@ -172,18 +176,20 @@ function normalizeIsoDate(value: unknown): string | null {
 	if (typeof value !== 'string') return null;
 	const trimmed = value.trim();
 	if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-		return trimmed;
+		return isValidIsoDate(trimmed) ? trimmed : null;
 	}
 	const slashMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
 	if (slashMatch) {
 		const month = slashMatch[1].padStart(2, '0');
 		const day = slashMatch[2].padStart(2, '0');
 		const year = slashMatch[3].length === 2 ? `20${slashMatch[3]}` : slashMatch[3];
-		return `${year}-${month}-${day}`;
+		const candidate = `${year}-${month}-${day}`;
+		return isValidIsoDate(candidate) ? candidate : null;
 	}
 	const parsed = new Date(trimmed);
 	if (!isNaN(parsed.getTime())) {
-		return parsed.toISOString().split('T')[0];
+		const candidate = parsed.toISOString().split('T')[0];
+		return isValidIsoDate(candidate) ? candidate : null;
 	}
 	return null;
 }
@@ -214,6 +220,7 @@ function normalizeCharges(rawCharges: unknown): ParsedBillCharge[] {
 	const charges: ParsedBillCharge[] = [];
 
 	for (const item of rawCharges) {
+		if (charges.length >= MAX_EXTRACTED_CHARGES) break;
 		if (!item || typeof item !== 'object') continue;
 		const row = item as Record<string, unknown>;
 		const chargeName = typeof row.charge_name === 'string' ? row.charge_name.trim() : '';
@@ -299,11 +306,13 @@ export function normalizeExtractedBill(raw: unknown, rawText: string): ParsedBil
 	}
 	const obj = raw as Record<string, unknown>;
 
-	const startDate = normalizeIsoDate(obj.start_date);
-	const endDate = normalizeIsoDate(obj.end_date);
-	if (!startDate || !endDate) {
+	const rawStartDate = normalizeIsoDate(obj.start_date);
+	const rawEndDate = normalizeIsoDate(obj.end_date);
+	if (!rawStartDate || !rawEndDate) {
 		throw new Error('AI bill extraction could not determine valid start_date and end_date.');
 	}
+	const [startDate, endDate] =
+		rawStartDate <= rawEndDate ? [rawStartDate, rawEndDate] : [rawEndDate, rawStartDate];
 
 	let season: 'Summer' | 'Non-Summer';
 	if (typeof obj.season === 'string' && /non/i.test(obj.season)) {
@@ -414,7 +423,10 @@ export async function extractBillWithAi(
 			};
 		} catch (error: unknown) {
 			geminiError = error;
-			if (!aiBinding) throw error;
+			if (!aiBinding) {
+				logError('bill_ai_gemini_failed', undefined, error);
+				throw new Error('AI bill extraction failed.');
+			}
 		}
 	}
 
@@ -451,15 +463,12 @@ export async function extractBillWithAi(
 				parserUsed: 'workers_ai'
 			};
 		} catch (error: unknown) {
+			logError('bill_ai_extraction_failed', { hadGeminiError: Boolean(geminiError) }, error);
 			if (geminiError) {
-				const primaryMessage =
-					geminiError instanceof Error ? geminiError.message : 'Unknown Gemini error';
-				const fallbackMessage = error instanceof Error ? error.message : 'Unknown Workers AI error';
-				throw new Error(
-					`Gemini extraction failed (${primaryMessage}); Workers AI failed (${fallbackMessage}).`
-				);
+				logError('bill_ai_gemini_primary_failed', undefined, geminiError);
+				throw new Error('AI bill extraction failed across both Gemini and Workers AI.');
 			}
-			throw error;
+			throw new Error('AI bill extraction failed.');
 		}
 	}
 

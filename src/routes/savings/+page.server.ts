@@ -41,7 +41,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const activeSite = userSites.find((s) => s.site_id === activeSiteId);
 
 	let paybackSummary = null;
-	let bills: (typeof utilityBillsTable.$inferSelect)[] = [];
+	let bills: Array<
+		Omit<
+			typeof utilityBillsTable.$inferSelect,
+			'raw_extracted_json' | 'user_email' | 'r2_object_key'
+		> & {
+			hasPdf: boolean;
+		}
+	> = [];
 	let reconciliations: Promise<BillMeterReconciliation[]> = Promise.resolve([]);
 
 	if (activeSiteId) {
@@ -60,7 +67,12 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 					.orderBy(desc(utilityBillsTable.start_date))
 			]);
 			paybackSummary = summary;
-			bills = billRows;
+			bills = billRows.map(
+				({ raw_extracted_json: _raw, user_email: _email, r2_object_key, ...rest }) => ({
+					...rest,
+					hasPdf: Boolean(r2_object_key)
+				})
+			);
 
 			reconciliations = Promise.all(
 				billRows.map((bill) =>

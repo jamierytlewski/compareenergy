@@ -424,6 +424,29 @@ export function createDemoAskResponse(
 	};
 }
 
+/* oxlint-disable no-control-regex */
+const ANSI_ESCAPE_SEQUENCE_RE =
+	/\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|P[^\x1b]*\x1b\\|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g;
+const CONTROL_CHARS_NO_NEWLINE_RE = /[\x00-\x1f\x7f-\x9f]/g;
+const CONTROL_CHARS_KEEP_NEWLINE_RE = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/g;
+/* oxlint-enable no-control-regex */
+
+/**
+ * Strips ANSI/OSC escape sequences and C0/C1 control characters from untrusted text
+ * before writing it to the terminal emulator.
+ */
+export function sanitizeTerminalText(
+	input: string | null | undefined,
+	allowNewlines = false
+): string {
+	if (!input) return '';
+	const withoutAnsi = input.replace(ANSI_ESCAPE_SEQUENCE_RE, '');
+	return withoutAnsi.replace(
+		allowNewlines ? CONTROL_CHARS_KEEP_NEWLINE_RE : CONTROL_CHARS_NO_NEWLINE_RE,
+		''
+	);
+}
+
 function statusDot(connected: boolean, color: boolean): string {
 	if (!color) return connected ? '[ON ]' : '[OFF]';
 	return connected ? `${ANSI.green}● ON ${ANSI.reset}` : `${ANSI.dim}○ OFF${ANSI.reset}`;
@@ -442,23 +465,25 @@ export function renderTab1Overview(data: TuiDashboardPayload, color = true): str
 	const p = data.overview.providers;
 
 	const lines: string[] = [];
-	lines.push(`${b}${c}Site:${r} ${data.site.name} (${data.site.timezone})`);
 	lines.push(
-		`${b}${c}User:${r} ${data.user.email}  ${d}|  Utility: ${data.site.utilityName ?? 'Not set'}${r}`
+		`${b}${c}Site:${r} ${sanitizeTerminalText(data.site.name)} (${sanitizeTerminalText(data.site.timezone)})`
+	);
+	lines.push(
+		`${b}${c}User:${r} ${sanitizeTerminalText(data.user.email)}  ${d}|  Utility: ${sanitizeTerminalText(data.site.utilityName) || 'Not set'}${r}`
 	);
 	lines.push('');
 	lines.push(`${b}Connected Providers${r}`);
 	lines.push(
-		`  Tesla Powerwall ${statusDot(p.tesla.connected, color)} (${p.tesla.externalAccountId ?? '—'})`
+		`  Tesla Powerwall ${statusDot(p.tesla.connected, color)} (${sanitizeTerminalText(p.tesla.externalAccountId) || '—'})`
 	);
 	lines.push(
-		`  Enphase v4      ${statusDot(p.enphase.connected, color)} (${p.enphase.externalAccountId ?? '—'})`
+		`  Enphase v4      ${statusDot(p.enphase.connected, color)} (${sanitizeTerminalText(p.enphase.externalAccountId) || '—'})`
 	);
 	lines.push(
-		`  UtilityAPI      ${statusDot(p.utilityapi.connected, color)} (${p.utilityapi.externalAccountId ?? '—'})`
+		`  UtilityAPI      ${statusDot(p.utilityapi.connected, color)} (${sanitizeTerminalText(p.utilityapi.externalAccountId) || '—'})`
 	);
 	lines.push(
-		`  Ecobee HVAC     ${statusDot(p.ecobee.connected, color)} (${p.ecobee.externalAccountId ?? '—'})`
+		`  Ecobee HVAC     ${statusDot(p.ecobee.connected, color)} (${sanitizeTerminalText(p.ecobee.externalAccountId) || '—'})`
 	);
 	lines.push('');
 
@@ -550,13 +575,13 @@ export function renderTab3PaybackBills(data: TuiDashboardPayload, color = true):
 
 	const bar = renderProgressBar(p.percentPaidOff, 30);
 	const billRows = data.recentBills.map((bill) => [
-		`${bill.startDate}..${bill.endDate}`,
-		bill.season,
+		`${sanitizeTerminalText(bill.startDate)}..${sanitizeTerminalText(bill.endDate)}`,
+		sanitizeTerminalText(bill.season),
 		`$${bill.totalElectricBilled.toFixed(2)}`,
 		bill.billedImportKwh !== null ? `${bill.billedImportKwh.toFixed(1)}` : '—',
 		bill.billedExportKwh !== null ? `${bill.billedExportKwh.toFixed(1)}` : '—',
 		`$${bill.netSavings.toFixed(2)}`,
-		bill.reconciliationStatus
+		sanitizeTerminalText(bill.reconciliationStatus)
 	]);
 
 	const table = renderTable(
@@ -571,7 +596,7 @@ export function renderTab3PaybackBills(data: TuiDashboardPayload, color = true):
 		`  Net System Cost:      $${p.netSystemCost.toFixed(2)}`,
 		`  Total Saved to Date:  $${p.totalSavingsToDate.toFixed(2)} (Avoided: $${p.cumulativeAvoidedCost.toFixed(2)} + Exports: $${p.cumulativeExportCredits.toFixed(2)})`,
 		`  Remaining Balance:    $${p.remainingBalance.toFixed(2)}`,
-		`  Avg Monthly Savings:  $${p.averageMonthlySavings.toFixed(2)}  |  Projected Break-Even: ${p.estimatedBreakEvenDate ?? 'N/A'}`,
+		`  Avg Monthly Savings:  $${p.averageMonthlySavings.toFixed(2)}  |  Projected Break-Even: ${sanitizeTerminalText(p.estimatedBreakEvenDate) || 'N/A'}`,
 		'',
 		`${b}Recent Utility Bills (${data.recentBills.length})${r}`,
 		billRows.length > 0 ? table : '  No utility bills saved yet.'
@@ -604,12 +629,12 @@ export function renderTab4AskEnergy(
 	} else {
 		for (const msg of messages.slice(-6)) {
 			if (msg.role === 'user') {
-				lines.push(`${b}${c}You:${r} ${msg.content}`);
+				lines.push(`${b}${c}You:${r} ${sanitizeTerminalText(msg.content, true)}`);
 			} else {
-				lines.push(`${b}${y}Energy AI:${r} ${msg.content}`);
+				lines.push(`${b}${y}Energy AI:${r} ${sanitizeTerminalText(msg.content, true)}`);
 				if (msg.provider || (msg.toolsUsed && msg.toolsUsed.length > 0)) {
 					lines.push(
-						`  ${d}[${msg.provider ?? 'ai'} | tools: ${(msg.toolsUsed ?? []).join(', ') || 'none'}]${r}`
+						`  ${d}[${sanitizeTerminalText(msg.provider) || 'ai'} | tools: ${(msg.toolsUsed ?? []).map((t) => sanitizeTerminalText(t)).join(', ') || 'none'}]${r}`
 					);
 				}
 			}
@@ -621,11 +646,11 @@ export function renderTab4AskEnergy(
 		lines.push(`${y}Thinking & querying D1 meters...${r}`);
 	}
 	if (errorMessage) {
-		lines.push(`${red}Error: ${errorMessage}${r}`);
+		lines.push(`${red}Error: ${sanitizeTerminalText(errorMessage)}${r}`);
 	}
 
 	lines.push('');
-	lines.push(`${b}> ${inputBuffer}_${r}`);
+	lines.push(`${b}> ${sanitizeTerminalText(inputBuffer)}_${r}`);
 	return lines.join('\n');
 }
 
@@ -673,7 +698,7 @@ export function renderFullScreen(params: {
 		body,
 		'',
 		'─'.repeat(78),
-		`${ANSI.dim}${footerHelp}${statusLine && activeTab !== 4 ? `  |  ${statusLine}` : ''}${ANSI.reset}`
+		`${ANSI.dim}${footerHelp}${statusLine && activeTab !== 4 ? `  |  ${sanitizeTerminalText(statusLine)}` : ''}${ANSI.reset}`
 	].join('\n');
 }
 

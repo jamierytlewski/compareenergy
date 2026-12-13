@@ -92,6 +92,29 @@
 				</a>
 			</div>
 		</section>
+	{:else if data.pendingClaim}
+		<section class="gw-panel">
+			<div class="gw-panel-header">
+				<h2 class="gw-h2">Claim TRMNL Display</h2>
+				<span class="gw-badge gw-badge-warn">Confirmation Required</span>
+			</div>
+			<div class="gw-panel-body space-y-4">
+				<p class="text-sm text-[var(--color-ink-muted)]">
+					Link TRMNL display <code class="gw-mono">{data.pendingClaim.uuid}</code> to your
+					CompareEnergy account (<span class="font-medium text-[var(--color-ink)]"
+						>{data.signedInEmail}</span
+					>).
+				</p>
+				<form method="POST" action="?/claim_device" class="flex flex-wrap items-center gap-3">
+					<input type="hidden" name="uuid" value={data.pendingClaim.uuid} />
+					{#if data.pendingClaim.jwt}
+						<input type="hidden" name="jwt" value={data.pendingClaim.jwt} />
+					{/if}
+					<button type="submit" class="gw-btn gw-btn-primary">Claim &amp; Link Display</button>
+					<a href="/settings/integrations" class="gw-btn gw-btn-secondary">Cancel</a>
+				</form>
+			</div>
+		</section>
 	{:else if !data.device}
 		{#if data.jwtError}
 			<div role="alert" class="gw-alert gw-alert-danger">{data.jwtError}</div>
@@ -120,7 +143,7 @@
 			</div>
 			<div class="gw-panel-body">
 				{#if uuid && !data.device.hasTeslaToken}
-					{#if data.teslaClientId}
+					{#if data.hasTeslaClientId}
 						<a href={teslaAuthUrl} class="gw-btn gw-btn-primary">Connect Tesla Account</a>
 					{:else}
 						<div class="gw-alert gw-alert-warn text-xs">

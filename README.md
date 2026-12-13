@@ -65,7 +65,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/jamierytlewski/compareenergy)
 
-Clicking **Deploy to Cloudflare** clones this repository to your GitHub or GitLab account, automatically provisions the required Cloudflare resources from [`wrangler.jsonc`](wrangler.jsonc), runs the D1 Drizzle migrations, and deploys the Worker:
+Clicking **Deploy to Cloudflare** clones this repository to your GitHub or GitLab account, automatically provisions the required Cloudflare resources from [`cloudflare.config.ts`](cloudflare.config.ts), runs the D1 Drizzle migrations, and deploys the Worker:
 
 - **Provisioned automatically:** D1 database (`compare_energy` + migrations in `drizzle/migrations`), R2 bucket (`BILLS_BUCKET`), Workers AI (`AI`), and hourly Cron Trigger (`15 * * * *`).
 - **Prerequisites:** Ensure **R2** is enabled in your Cloudflare dashboard (free tier included; Cloudflare requires a payment method on file to activate R2), and supply `BETTER_AUTH_SECRET` + `CRON_SECRET` in the setup wizard.
@@ -82,7 +82,7 @@ Follow these step-by-step instructions to deploy your own instance of CompareEne
 
 ### Prerequisites
 
-- [Bun](https://bun.sh) installed locally.
+- [Bun](https://bun.sh) and [Node.js](https://nodejs.org) (22.18+, required for the Cloudflare `cf` CLI) installed locally.
 - A [Cloudflare Account](https://dash.cloudflare.com) (Free tier is fully supported).
 
 ### Step 1: Clone & Install Dependencies
@@ -92,21 +92,21 @@ Follow these step-by-step instructions to deploy your own instance of CompareEne
 git clone https://github.com/your-username/compareenergy.git
 cd compareenergy
 cp .env.example .env
-cp .dev.vars.example .dev.vars   # Used by local Wrangler dev (`wrangler dev` / `bun run preview`); see .env.example for all optional provider/TUI/migration vars
+cp .dev.vars.example .dev.vars   # Used by local Vite/workerd dev & preview (`vp dev` / `bun run preview`); see .env.example for all optional provider/TUI/migration vars
 bun install
 ```
 
 ### Step 2: Configure Cloudflare D1 & R2
 
-1. [`wrangler.jsonc`](wrangler.jsonc) is committed at the repo root for one-click deploys. For manual self-hosting, either update `database_id` in `wrangler.jsonc` with your new D1 database ID or start fresh from `wrangler.jsonc.example`:
+1. [`cloudflare.config.ts`](cloudflare.config.ts) is committed at the repo root. For manual self-hosting, either update the D1 database `id` in `cloudflare.config.ts` with your new D1 database ID (and update or remove `domains`) or start fresh from `cloudflare.config.example.ts`:
    ```bash
-   cp wrangler.jsonc.example wrangler.jsonc
+   cp cloudflare.config.example.ts cloudflare.config.ts
    ```
-2. Create a local/remote D1 SQLite database:
+2. Create a remote D1 SQLite database:
    ```bash
-   bunx wrangler d1 create compare_energy
+   ./node_modules/.bin/cf d1 create --name compare_energy
    ```
-3. Update `wrangler.jsonc` with your new database's `database_id`.
+3. Update `cloudflare.config.ts` (and the D1 database ID in `package.json` / `.github/workflows/deploy.yml`) with your new database's ID.
 4. Run database migrations:
    ```bash
    bun run d1:migrate:local
@@ -115,12 +115,12 @@ bun install
    ```
 5. Create your Cloudflare R2 bucket for bill PDF uploads:
    ```bash
-   bunx wrangler r2 bucket create compare-energy-bills
+   ./node_modules/.bin/cf r2 buckets create --name compare-energy-bills
    ```
 
 ### Step 3: Configure Authentication & Secrets
 
-Edit your `.env` (for Vite/Bun scripts) and `.dev.vars` (for local Wrangler dev) files and set up your auth credentials:
+Edit your `.env` (for Vite/Bun scripts) and `.dev.vars` (for local Cloudflare Workers dev/preview) files and set up your auth credentials:
 
 - **Google OAuth**: Create credentials in the [Google Cloud Console](https://console.cloud.google.com/) with callback URL `https://your-domain.workers.dev/api/auth/callback/google` (or `http://localhost:5173/api/auth/callback/google` for local dev).
 - **GitHub OAuth**: Create an OAuth App in GitHub Developer Settings with callback URL `https://your-domain.workers.dev/api/auth/callback/github`.
@@ -168,7 +168,7 @@ vp test --run     # Unit tests (Vitest)
 
 #### Option A: Automatic Deploy on GitHub Push (Recommended)
 
-This repository includes [.github/workflows/deploy.yml](.github/workflows/deploy.yml), which runs `vp check`, `bun run check` (`svelte-check --tsgo`), unit tests, and a dry-run Worker bundle on pull requests, and applies remote D1 migrations plus `wrangler deploy` automatically whenever you push to `main`:
+This repository includes [.github/workflows/deploy.yml](.github/workflows/deploy.yml), which runs `vp check`, `bun run check` (`svelte-check --tsgo`), unit tests, and a `cf deploy --prebuilt --dry-run` Worker check on pull requests, and applies remote D1 migrations plus `cf deploy --prebuilt` automatically whenever you push to `main`:
 
 1. In the Cloudflare Dashboard (**My Profile -> API Tokens -> Create Token**), start from the **Edit Cloudflare Workers** template and ensure it includes:
    - **Account -> Workers Scripts -> Edit**
@@ -183,8 +183,10 @@ This repository includes [.github/workflows/deploy.yml](.github/workflows/deploy
 
 ```bash
 bun run build
-bun run deploy   # Applies pending remote D1 migrations and deploys the Worker
+bun run deploy   # Applies pending remote D1 migrations and deploys the prebuilt Worker via `cf deploy --prebuilt`
 ```
+
+To set an individual secret from the CLI (until `cf` adds single-secret updates), use `npx wrangler secret put <SECRET_NAME> --name compareenergy`.
 
 _(Optional)_ If migrating from an existing Supabase database:
 

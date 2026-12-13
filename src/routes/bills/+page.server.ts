@@ -58,10 +58,17 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		reconciliationsByBillId[rec.billId] = rec;
 	}
 
+	const safeBills = bills.map(
+		({ raw_extracted_json: _raw, user_email: _email, r2_object_key, ...rest }) => ({
+			...rest,
+			hasPdf: Boolean(r2_object_key)
+		})
+	);
+
 	return {
 		userSites,
 		activeSiteId,
-		bills,
+		bills: safeBills,
 		reconciliationsByBillId
 	};
 };

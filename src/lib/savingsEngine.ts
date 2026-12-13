@@ -660,17 +660,16 @@ export async function reconcileBillPeriodMeters(
 	const paddedStart = shiftIsoDate(bill.start_date, -1);
 	const paddedEndExclusive = shiftIsoDate(bill.end_date, 2);
 
-	const meterUids = [options.utilityapiMeterUid, bill.meter_number]
-		.map((m) => m?.trim())
-		.filter((m): m is string => Boolean(m));
-
-	const utilityFilter =
-		meterUids.length > 0
-			? or(
-					eq(utilityapiIntervalsTable.site_id, siteId),
-					inArray(utilityapiIntervalsTable.meter_uid, meterUids)
+	const verifiedMeterUid = options.utilityapiMeterUid?.trim();
+	const utilityFilter = verifiedMeterUid
+		? or(
+				eq(utilityapiIntervalsTable.site_id, siteId),
+				and(
+					eq(utilityapiIntervalsTable.meter_uid, verifiedMeterUid),
+					or(eq(utilityapiIntervalsTable.site_id, siteId), isNull(utilityapiIntervalsTable.site_id))
 				)
-			: eq(utilityapiIntervalsTable.site_id, siteId);
+			)
+		: eq(utilityapiIntervalsTable.site_id, siteId);
 
 	const [charges, rawUtilityRows, rawTeslaRows, enphaseRows] = await Promise.all([
 		db.select().from(utilityBillChargesTable).where(eq(utilityBillChargesTable.bill_id, bill.id)),

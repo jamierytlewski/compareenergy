@@ -8,6 +8,6 @@ export const load: PageServerLoad = async ({ locals }) => {
 	}
 
 	return {
-		teslaClientId: env.CLIENT_ID || env.TESLA_CLIENT_ID || ''
+		hasTeslaClientId: Boolean(env.CLIENT_ID || env.TESLA_CLIENT_ID)
 	};
 };

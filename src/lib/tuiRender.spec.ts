@@ -9,7 +9,8 @@ import {
 	renderTab2Compare,
 	renderTab3PaybackBills,
 	renderTab4AskEnergy,
-	renderTable
+	renderTable,
+	sanitizeTerminalText
 } from '../../tui/render';
 
 describe('Bun TUI pure renderers', () => {
@@ -85,5 +86,16 @@ describe('Bun TUI pure renderers', () => {
 		expect(snapshot).toContain('[1] OVERVIEW');
 		expect(snapshot).toContain('[2] 4-WAY COMPARE');
 		expect(snapshot).toContain('[3] PAYBACK & BILLS');
+	});
+
+	it('strips ANSI CSI and OSC 52 escape sequences from untrusted API and LLM text', () => {
+		const evil = '\x1b]52;c;cHdu\x07Hello \x1b[31mWorld\x1b[0m\x00!';
+		expect(sanitizeTerminalText(evil)).toBe('Hello World!');
+
+		const demo = createDemoDashboardData();
+		demo.site.name = '\x1b]52;c;evil\x07Home Site';
+		const tab1 = renderTab1Overview(demo, false);
+		expect(tab1).not.toContain('\x1b]');
+		expect(tab1).toContain('Home Site');
 	});
 });

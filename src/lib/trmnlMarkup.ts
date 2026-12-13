@@ -56,6 +56,10 @@ export function escapeHtml(input: string): string {
 		.replaceAll('}', '&#125;');
 }
 
+function finiteOrZero(value: number): number {
+	return Number.isFinite(value) ? value : 0;
+}
+
 function clampPct(value: number): number {
 	if (!Number.isFinite(value)) return 0;
 	return Math.min(100, Math.max(0, value));
@@ -158,7 +162,7 @@ export function renderPowerwallMarkup(
 				? { text: 'LOW', cls: 'label--inverted' }
 				: { text: 'RESERVE', cls: 'label--outline' };
 
-	const netGridKwh = data.gridImportedKwh - data.gridExportedKwh;
+	const netGridKwh = finiteOrZero(data.gridImportedKwh) - finiteOrZero(data.gridExportedKwh);
 	const netLabel =
 		netGridKwh >= 0 ? `NET +${netGridKwh.toFixed(1)}` : `NET ${netGridKwh.toFixed(1)}`;
 
@@ -336,9 +340,10 @@ export function renderSolarCompareMarkup(
 	const todayTesla = formatKwh(data.todayTeslaKwh);
 	const sevenEnphase = formatKwh(data.sevenDayEnphaseKwh);
 	const sevenTesla = formatKwh(data.sevenDayTeslaKwh);
-	const varianceSign = data.variancePct > 0 ? '+' : '';
-	const varianceStr = `${varianceSign}${data.variancePct.toFixed(1)}%`;
-	const varianceBadgeCls = Math.abs(data.variancePct) >= 5 ? 'label--inverted' : 'label--outline';
+	const safeVariancePct = finiteOrZero(data.variancePct);
+	const varianceSign = safeVariancePct > 0 ? '+' : '';
+	const varianceStr = `${varianceSign}${safeVariancePct.toFixed(1)}%`;
+	const varianceBadgeCls = Math.abs(safeVariancePct) >= 5 ? 'label--inverted' : 'label--outline';
 	const varianceBadge = `<span class="label label--small ${varianceBadgeCls}">${varianceStr} DRIFT</span>`;
 
 	const fullMarkup = `<div class="layout layout--col layout--stretch-cross gap--medium">
@@ -456,12 +461,12 @@ export function renderSolarCompareMarkup(
 
 export function renderSavingsMarkup(data: SavingsViewData, instanceLabel: string): TrmnlMarkupSet {
 	const bar = titleBar('Solar Payback', instanceLabel);
-	const totalSaved = `$${data.totalSaved.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+	const totalSaved = `$${finiteOrZero(data.totalSaved).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 	const paidOffClamped = clampPct(data.percentPaidOff);
 	const paidOff = `${paidOffClamped.toFixed(1)}%`;
-	const monthlyAvg = `$${data.averageMonthlySavings.toFixed(0)}/mo`;
-	const avoided = `$${data.latestAvoidedCost.toFixed(0)}`;
-	const exported = `$${data.latestExportCredit.toFixed(0)}`;
+	const monthlyAvg = `$${finiteOrZero(data.averageMonthlySavings).toFixed(0)}/mo`;
+	const avoided = `$${finiteOrZero(data.latestAvoidedCost).toFixed(0)}`;
+	const exported = `$${finiteOrZero(data.latestExportCredit).toFixed(0)}`;
 	const breakEven = escapeHtml(data.estimatedBreakEvenDate || 'Calculating');
 	const breakEvenBadge = `<span class="label label--small label--outline">EST. ${breakEven}</span>`;
 

@@ -20,7 +20,7 @@
     <div class="divider--h"></div>
     <div class="flex flex--row flex--stretch-y gap--medium w--full">
       <div class="flex flex--col flex--left flex--top gap--xsmall" style="flex: 1">
-        <span class="label label--small">{{ range | upcase }} TOTALS</span>
+        <span class="label label--small">{{ range | upcase | escape }} TOTALS</span>
         <span class="value value--small value--tnums">{{ solar_compare.range_enphase_kwh | round: 1 }} / {{ solar_compare.range_tesla_kwh | round: 1 }} kWh</span>
       </div>
       <div class="divider--v" style="align-self: stretch"></div>
@@ -34,7 +34,7 @@
     <div class="flex flex--col flex--left flex--top gap--xsmall w--full">
       <div class="flex flex--row flex--between flex--center-y w--full gap--xsmall">
         <span class="label label--small">TOTAL SAVED</span>
-        <span class="label label--small label--outline">EST. {{ savings.estimated_break_even_date }}</span>
+        <span class="label label--small label--outline">EST. {{ savings.estimated_break_even_date | escape }}</span>
       </div>
       <span class="value value--xlarge value--tnums">${{ savings.total_saved | round: 0 }}</span>
     </div>

@@ -29,7 +29,7 @@ const trustedHosts = trustedOrigins
 
 const allowedHosts = Array.from(new Set(['localhost', ...trustedHosts]));
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
 	staged: {
 		'*': 'vp check --fix'
 	},
@@ -57,14 +57,14 @@ export default defineConfig({
 			'.svelte-kit',
 			'build',
 			'.wrangler',
+			'.cloudflare',
 			'.agents',
 			'drizzle',
-			'skills-lock.json',
-			'src/worker-configuration.d.ts'
+			'skills-lock.json'
 		]
 	},
 	plugins: lazyPlugins(() => [
-		svelteDevtools(),
+		...(command === 'serve' ? [svelteDevtools()] : []),
 		sveltekit({
 			compilerOptions: {
 				runes: true
@@ -84,4 +84,4 @@ export default defineConfig({
 	test: {
 		include: ['src/**/*.{test,spec}.{js,ts}']
 	}
-});
+}));

@@ -1,14 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const workerDir = path.resolve('.svelte-kit/cloudflare/worker');
-const indexPath = path.join(workerDir, 'index.js');
-const entryPath = path.join(workerDir, 'entry.js');
-const wranglerPath = path.join(workerDir, 'wrangler.json');
+const workerDir = path.resolve('.cloudflare/output/v1/workers/default');
+const bundleDir = path.join(workerDir, 'bundle');
+const indexPath = path.join(bundleDir, 'index.js');
+const entryPath = path.join(bundleDir, 'entry.js');
+const workerConfigPath = path.join(workerDir, 'worker.config.json');
 
-if (!fs.existsSync(indexPath) || !fs.existsSync(wranglerPath)) {
+if (!fs.existsSync(indexPath) || !fs.existsSync(workerConfigPath)) {
 	console.error(
-		`[attach-cron] Missing SvelteKit Cloudflare worker build artifacts in ${workerDir}. Run vp build first.`
+		`[attach-cron] Missing Cloudflare worker build artifacts in ${workerDir}. Run vp build first.`
 	);
 	process.exit(1);
 }
@@ -55,8 +56,17 @@ export default {
 
 fs.writeFileSync(entryPath, entrySource, 'utf8');
 
-const wranglerConfig = JSON.parse(fs.readFileSync(wranglerPath, 'utf8')) as Record<string, unknown>;
-wranglerConfig.main = 'entry.js';
-fs.writeFileSync(wranglerPath, JSON.stringify(wranglerConfig, null, 2), 'utf8');
+const workerConfig = JSON.parse(fs.readFileSync(workerConfigPath, 'utf8')) as {
+	manifest?: Record<string, unknown>;
+	[key: string]: unknown;
+};
+if (!workerConfig.manifest || typeof workerConfig.manifest !== 'object') {
+	console.error(`[attach-cron] Missing manifest object in ${workerConfigPath}.`);
+	process.exit(1);
+}
+workerConfig.manifest.mainModule = 'entry.js';
+fs.writeFileSync(workerConfigPath, JSON.stringify(workerConfig, null, 2), 'utf8');
 
-console.log('[attach-cron] Wrote entry.js and updated wrangler.json main -> entry.js');
+console.log(
+	'[attach-cron] Wrote entry.js and updated worker.config.json manifest.mainModule -> entry.js'
+);

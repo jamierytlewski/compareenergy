@@ -1,3 +1,4 @@
+import { env } from 'cloudflare:workers';
 import { fail, redirect } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -15,9 +16,7 @@ import {
 	EnphaseApiError,
 	buildEnphaseDateChunks,
 	exchangeEnphaseCode,
-	getEnphaseAuthUrl,
 	getEnphaseEnergyLifetime,
-	getEnphaseSummary,
 	getEnphaseSystems,
 	getValidEnphaseToken,
 	parseEnphaseLifetimeRecords,
@@ -27,12 +26,30 @@ import {
 	syncEnphaseHourly,
 	type EnphaseSystem
 } from '#lib/enphase.ts';
-import { getDb } from '#lib/server/db.ts';
+import { getDb, type AppDb } from '#lib/server/db.ts';
 import { logError, logWarn } from '#lib/server/log.ts';
+import { isHttpsOrigin, parseOriginList, resolveRequestOrigin } from '#lib/server/origin.ts';
+import { getOrCreateDefaultSite, upsertProviderConnection } from '#lib/server/sites.ts';
 import { formatDateInTimeZone } from '#lib/server/timezone.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-const MAX_CUSTOM_BACKFILL_DAYS = 730;
+const MAX_SYNC_BACKFILL_DAYS = ENPHASE_MAX_DAYS_PER_CHUNK;
+
+const ENPHASE_ERROR_MESSAGES: Record<string, string> = {
+	oauth_error: 'Enphase OAuth authorization failed or was declined. Please try again.',
+	oauth_state: 'Invalid or missing Enphase OAuth state. Please start again.',
+	missing_code: 'Missing Enphase authorization code.',
+	token_exchange: 'Enphase token exchange failed. Please reconnect.'
+};
+
+function sanitizeEnphaseErrorParam(raw: string | null): string | null {
+	if (!raw) return null;
+	const normalized = raw.trim().toLowerCase();
+	return (
+		ENPHASE_ERROR_MESSAGES[normalized] ??
+		'Enphase connection failed. Please try reconnecting your account.'
+	);
+}
 
 function parseValidIsoDateMs(value: string): number | null {
 	if (!ENPHASE_ISO_DATE_RE.test(value)) return null;
@@ -48,17 +65,51 @@ function getFormString(formData: FormData, key: string): string {
 	return typeof value === 'string' ? value.trim() : '';
 }
 
+async function syncSiteAndProviderForEnphase(
+	db: AppDb,
+	user: { id: string; email: string; name?: string | null },
+	systemId: string | null,
+	tokens?: { accessToken: string; refreshToken?: string | null; expiresAt?: number | null }
+) {
+	const defaultSite = await getOrCreateDefaultSite(db, user);
+	if (systemId) {
+		await db
+			.update(sitesTable)
+			.set({ enphase_system_id: systemId, updated_at: new Date().toISOString() })
+			.where(eq(sitesTable.id, defaultSite.id));
+	}
+	if (tokens) {
+		await upsertProviderConnection(db, {
+			userId: user.id,
+			siteId: defaultSite.id,
+			provider: 'enphase',
+			externalAccountId: systemId,
+			accessToken: tokens.accessToken,
+			refreshToken: tokens.refreshToken ?? null,
+			expiresAt: tokens.expiresAt ?? null
+		});
+	} else if (systemId) {
+		await db
+			.update(providerConnectionsTable)
+			.set({ external_account_id: systemId, updated_at: new Date().toISOString() })
+			.where(
+				and(
+					eq(providerConnectionsTable.user_id, user.id),
+					eq(providerConnectionsTable.provider, 'enphase')
+				)
+			);
+	}
+}
+
 export const load: PageServerLoad = async ({ url, request, locals }) => {
 	const email = locals.user?.email;
 	if (!email) {
 		redirect(303, '/login?redirect=/enphase');
 	}
 
-	const error = url.searchParams.get('error');
+	const error = sanitizeEnphaseErrorParam(url.searchParams.get('error'));
 	const connectedParam = url.searchParams.get('connected') === 'true';
-
 	const redirectUri = resolveRedirectUri(url, request);
-	const authUrl = getEnphaseAuthUrl(redirectUri);
 
 	const db = getDb();
 	const tokenRecord = await getEnphaseToken(db, email);
@@ -79,7 +130,8 @@ export const load: PageServerLoad = async ({ url, request, locals }) => {
 					db,
 					tokenRecord.id,
 					String(first.system_id),
-					first.name || first.public_name
+					first.name || first.public_name,
+					email
 				);
 				tokenRecord.system_id = String(first.system_id);
 				tokenRecord.system_name = first.name || first.public_name || null;
@@ -133,7 +185,6 @@ export const load: PageServerLoad = async ({ url, request, locals }) => {
 		siteTimeZone,
 		todayDate,
 		yesterdayDate,
-		authUrl,
 		redirectUri,
 		defaultEnphaseRedirectUri: 'https://api.enphaseenergy.com/oauth/redirect_uri',
 		error,
@@ -144,7 +195,8 @@ export const load: PageServerLoad = async ({ url, request, locals }) => {
 export const actions: Actions = {
 	select_system: async ({ request, url, cookies, locals }) => {
 		const email = locals.user?.email;
-		if (!email) return fail(401, { error: 'Authentication required' });
+		const userId = locals.user?.id;
+		if (!email || !userId) return fail(401, { error: 'Authentication required' });
 
 		const formData = await request.formData();
 		const systemId = getFormString(formData, 'system_id');
@@ -168,16 +220,27 @@ export const actions: Actions = {
 			}
 			systemName = match.name || match.public_name || '';
 		} catch (err) {
-			logWarn('enphase_system_verification_failed', { userId: locals.user?.id }, err);
+			logWarn('enphase_system_verification_failed', { userId }, err);
 			return fail(502, { error: 'Could not verify Enphase system ownership. Please try again.' });
 		}
 
-		await updateEnphaseSystem(db, tokenRecord.id, systemId, systemName || undefined);
+		await updateEnphaseSystem(db, tokenRecord.id, systemId, systemName || undefined, email);
+		await syncSiteAndProviderForEnphase(
+			db,
+			{ id: userId, email, name: locals.user?.name },
+			systemId
+		);
+
+		const origin = resolveRequestOrigin(
+			url,
+			request,
+			parseOriginList([env.TRUSTED_ORIGINS, env.BETTER_AUTH_URL, env.ORIGIN])
+		);
 		cookies.set('enphase_system_id', systemId, {
 			path: '/',
 			httpOnly: true,
 			sameSite: 'lax',
-			secure: url.protocol === 'https:'
+			secure: isHttpsOrigin(origin)
 		});
 
 		return { success: true, message: `Active system updated to ${systemName || systemId}` };
@@ -185,7 +248,8 @@ export const actions: Actions = {
 
 	manual_code: async ({ request, url, cookies, locals }) => {
 		const email = locals.user?.email;
-		if (!email) return fail(401, { error: 'Authentication required' });
+		const userId = locals.user?.id;
+		if (!email || !userId) return fail(401, { error: 'Authentication required' });
 
 		const formData = await request.formData();
 		let code = getFormString(formData, 'code');
@@ -251,25 +315,42 @@ export const actions: Actions = {
 				expires_at: expiresAt
 			});
 
+			await syncSiteAndProviderForEnphase(
+				db,
+				{ id: userId, email, name: locals.user?.name },
+				primarySystemId,
+				{
+					accessToken: tokenData.access_token,
+					refreshToken: tokenData.refresh_token,
+					expiresAt
+				}
+			);
+
 			if (primarySystemId) {
+				const origin = resolveRequestOrigin(
+					url,
+					request,
+					parseOriginList([env.TRUSTED_ORIGINS, env.BETTER_AUTH_URL, env.ORIGIN])
+				);
 				cookies.set('enphase_system_id', primarySystemId, {
 					path: '/',
 					httpOnly: true,
 					sameSite: 'lax',
-					secure: url.protocol === 'https:'
+					secure: isHttpsOrigin(origin)
 				});
 			}
 
 			return { success: true, message: 'Enphase account successfully connected!' };
-		} catch (err: any) {
+		} catch (err: unknown) {
 			logError('enphase_manual_code_exchange_failed', undefined, err);
-			return fail(400, { error: err.message || 'Failed to exchange authorization code' });
+			return fail(400, { error: 'Failed to exchange Enphase authorization code.' });
 		}
 	},
 
 	manual_tokens: async ({ request, locals }) => {
 		const email = locals.user?.email;
-		if (!email) return fail(401, { error: 'Authentication required' });
+		const userId = locals.user?.id;
+		if (!email || !userId) return fail(401, { error: 'Authentication required' });
 
 		const formData = await request.formData();
 		const accessToken = getFormString(formData, 'access_token');
@@ -292,6 +373,7 @@ export const actions: Actions = {
 					`System ${primarySystemId}`;
 			}
 
+			const expiresAt = Math.floor(Date.now() / 1000) + 86400;
 			const db = getDb();
 			await saveEnphaseToken(db, {
 				user_email: email,
@@ -299,12 +381,24 @@ export const actions: Actions = {
 				system_name: primarySystemName,
 				access_token: accessToken.trim(),
 				refresh_token: refreshToken.trim(),
-				expires_at: Math.floor(Date.now() / 1000) + 86400
+				expires_at: expiresAt
 			});
 
+			await syncSiteAndProviderForEnphase(
+				db,
+				{ id: userId, email, name: locals.user?.name },
+				primarySystemId,
+				{
+					accessToken: accessToken.trim(),
+					refreshToken: refreshToken.trim(),
+					expiresAt
+				}
+			);
+
 			return { success: true, message: 'Enphase tokens saved and verified!' };
-		} catch (err: any) {
-			return fail(400, { error: `Verification failed: ${err.message}` });
+		} catch (err: unknown) {
+			logError('enphase_manual_tokens_verification_failed', { userId }, err);
+			return fail(400, { error: 'Enphase token verification failed.' });
 		}
 	},
 
@@ -330,9 +424,16 @@ export const actions: Actions = {
 		if (!email) return fail(401, { error: 'Authentication required' });
 
 		const formData = await request.formData();
-		const rawDays = getFormString(formData, 'days') || 'all';
+		const rawDays = getFormString(formData, 'days') || '30';
 		const customStart = getFormString(formData, 'start_date');
 		const customEnd = getFormString(formData, 'end_date');
+
+		if (rawDays === 'all') {
+			return fail(400, {
+				error:
+					'Full multi-year Enphase backfills must use the chunked Backfill Console so API rate limits are respected.'
+			});
+		}
 
 		const db = getDb();
 
@@ -399,88 +500,43 @@ export const actions: Actions = {
 				}
 			};
 
-			if (rawDays === 'all') {
-				apiCalls += 1;
-				const summary = await getEnphaseSummary(systemId, accessToken);
-				const summaryFirstDate = resolveEnphaseOperationalDate(
-					summary.operational_at,
-					siteTimeZone
-				);
+			let startDateStr: string;
+			let endDateStr: string;
 
-				if (summaryFirstDate) {
-					const chunks = buildEnphaseDateChunks(
-						summaryFirstDate,
-						todayStr,
-						ENPHASE_MAX_DAYS_PER_CHUNK
-					);
-					for (const chunk of chunks) {
-						await syncChunk(chunk.startDate, chunk.endDate);
-					}
-				} else {
-					apiCalls += 1;
-					const lifetimeData = await getEnphaseEnergyLifetime(systemId, accessToken);
-					const parsed = parseEnphaseLifetimeRecords(lifetimeData);
-					if (parsed.records.length > 0) {
-						const res = await batchUpsertEnphaseDailyProduction(
-							db,
-							String(systemId),
-							parsed.records
-						);
-						totalDays += res.count;
-						recordSpan(parsed.startDate, parsed.endDate);
-					}
-
-					const operationalDate = resolveEnphaseOperationalDate(
-						lifetimeData.meta?.operational_at,
-						siteTimeZone
-					);
-					if (operationalDate && parsed.startDate && parsed.startDate > operationalDate) {
-						const remainingEnd = shiftIsoDate(parsed.startDate, -1);
-						const remainingChunks = buildEnphaseDateChunks(
-							operationalDate,
-							remainingEnd,
-							ENPHASE_MAX_DAYS_PER_CHUNK
-						);
-						for (const chunk of remainingChunks) {
-							await syncChunk(chunk.startDate, chunk.endDate);
-						}
-					}
+			if (rawDays === 'latest') {
+				const coverage = await getEnphaseCoverageStats(db, String(systemId));
+				const candidateStart = coverage.latestDate ?? shiftIsoDate(todayStr, -30);
+				const minAllowedStart = shiftIsoDate(todayStr, -(MAX_SYNC_BACKFILL_DAYS - 1));
+				startDateStr = candidateStart < minAllowedStart ? minAllowedStart : candidateStart;
+				endDateStr = todayStr;
+			} else if (rawDays === 'custom') {
+				const startMs = parseValidIsoDateMs(customStart);
+				const endMs = parseValidIsoDateMs(customEnd);
+				if (startMs === null || endMs === null || customStart > customEnd) {
+					return fail(400, { error: 'Please provide a valid custom start and end date.' });
 				}
+				const spanDays = Math.floor((endMs - startMs) / 86_400_000) + 1;
+				if (!Number.isFinite(spanDays) || spanDays < 1 || spanDays > MAX_SYNC_BACKFILL_DAYS) {
+					return fail(400, {
+						error: `Synchronous backfill range cannot exceed ${MAX_SYNC_BACKFILL_DAYS} days.`
+					});
+				}
+				startDateStr = customStart;
+				endDateStr = customEnd > todayStr ? todayStr : customEnd;
 			} else {
-				let startDateStr: string;
-				let endDateStr: string;
-
-				if (rawDays === 'latest') {
-					const coverage = await getEnphaseCoverageStats(db, String(systemId));
-					startDateStr = coverage.latestDate ?? shiftIsoDate(todayStr, -30);
-					endDateStr = todayStr;
-				} else if (rawDays === 'custom') {
-					const startMs = parseValidIsoDateMs(customStart);
-					const endMs = parseValidIsoDateMs(customEnd);
-					if (startMs === null || endMs === null || customStart > customEnd) {
-						return fail(400, { error: 'Please provide a valid custom start and end date.' });
-					}
-					const spanDays = Math.floor((endMs - startMs) / 86_400_000) + 1;
-					if (spanDays > MAX_CUSTOM_BACKFILL_DAYS) {
-						return fail(400, {
-							error: `Custom backfill range cannot exceed ${MAX_CUSTOM_BACKFILL_DAYS} days.`
-						});
-					}
-					startDateStr = customStart;
-					endDateStr = customEnd > todayStr ? todayStr : customEnd;
-				} else {
-					const days = parseInt(rawDays, 10);
-					if (!Number.isFinite(days) || days < 1 || days > 3650) {
-						return fail(400, { error: 'Days must be an integer between 1 and 3650' });
-					}
-					endDateStr = todayStr;
-					startDateStr = shiftIsoDate(endDateStr, -(days - 1));
+				const days = parseInt(rawDays, 10);
+				if (!Number.isFinite(days) || days < 1 || days > MAX_SYNC_BACKFILL_DAYS) {
+					return fail(400, {
+						error: `Days must be an integer between 1 and ${MAX_SYNC_BACKFILL_DAYS}`
+					});
 				}
+				endDateStr = todayStr;
+				startDateStr = shiftIsoDate(endDateStr, -(days - 1));
+			}
 
-				const chunks = buildEnphaseDateChunks(startDateStr, endDateStr, ENPHASE_MAX_DAYS_PER_CHUNK);
-				for (const chunk of chunks) {
-					await syncChunk(chunk.startDate, chunk.endDate);
-				}
+			const chunks = buildEnphaseDateChunks(startDateStr, endDateStr, ENPHASE_MAX_DAYS_PER_CHUNK);
+			for (const chunk of chunks) {
+				await syncChunk(chunk.startDate, chunk.endDate);
 			}
 
 			if (totalDays === 0) {
@@ -492,9 +548,9 @@ export const actions: Actions = {
 				success: true,
 				message: `Backfilled ${totalDays} days of daily solar production${spanText} in ${apiCalls} API ${apiCalls === 1 ? 'call' : 'calls'}.`
 			};
-		} catch (err: any) {
+		} catch (err: unknown) {
 			logError('enphase_backfill_failed', undefined, err);
-			return fail(500, { error: err.message || 'Failed to backfill historical data' });
+			return fail(500, { error: 'Failed to backfill historical data' });
 		}
 	},
 

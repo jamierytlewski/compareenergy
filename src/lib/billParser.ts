@@ -36,7 +36,7 @@ export interface BillParseConfidence {
 }
 
 const SEASON_BILLED_REGEX =
-	/(Summer|Non-Summer)[^\n(]*\(\s*Billed\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s*-\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s*\)/i;
+	/(Summer|Non-Summer)[^\n(]{0,64}\(\s*Billed\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s*-\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s*\)/i;
 const GENERIC_BILLED_REGEX =
 	/Billed\s*(\d{1,2}\/\d{1,2}\/\d{2,4})\s*-\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i;
 const SERVICE_PERIOD_REGEX =

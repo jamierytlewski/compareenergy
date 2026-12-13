@@ -190,4 +190,58 @@ describe('verifyTrmnlManagementJwt', () => {
 		});
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
+
+	it('throttles repeated JWKS force-refreshes for unknown kids and fails closed when requireAudience is set', async () => {
+		const key1 = await generateRsaFixture('trmnl-prod-1');
+		const nowSec = Math.floor(Date.now() / 1000);
+
+		const fetchMock = vi.fn().mockResolvedValue({
+			ok: true,
+			json: async () => ({ keys: [key1.publicJwk] })
+		});
+		globalThis.fetch = fetchMock;
+
+		const unknownKidA = await signJwt(
+			key1.privateKey,
+			{ kid: 'unknown-kid-a', alg: 'RS256' },
+			{ sub: 'dev-uuid-1', aud: 'client-abc', exp: nowSec + 120 }
+		);
+		const unknownKidB = await signJwt(
+			key1.privateKey,
+			{ kid: 'unknown-kid-b', alg: 'RS256' },
+			{ sub: 'dev-uuid-1', aud: 'client-abc', exp: nowSec + 120 }
+		);
+
+		expect(
+			await verifyTrmnlManagementJwt(unknownKidA, {
+				expectedUuid: 'dev-uuid-1',
+				expectedAudience: 'client-abc',
+				nowMs: nowSec * 1000
+			})
+		).toEqual({ valid: false, reason: 'key_not_found' });
+
+		// Second unknown kid within 60s must reuse cached JWKS without triggering another fetch
+		expect(
+			await verifyTrmnlManagementJwt(unknownKidB, {
+				expectedUuid: 'dev-uuid-1',
+				expectedAudience: 'client-abc',
+				nowMs: nowSec * 1000 + 1000
+			})
+		).toEqual({ valid: false, reason: 'key_not_found' });
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+
+		const validToken = await signJwt(
+			key1.privateKey,
+			{ kid: 'trmnl-prod-1', alg: 'RS256' },
+			{ sub: 'dev-uuid-1', aud: 'client-abc', exp: nowSec + 120 }
+		);
+		expect(
+			await verifyTrmnlManagementJwt(validToken, {
+				expectedUuid: 'dev-uuid-1',
+				expectedAudience: null,
+				requireAudience: true,
+				nowMs: nowSec * 1000
+			})
+		).toEqual({ valid: false, reason: 'missing_expected_audience' });
+	});
 });

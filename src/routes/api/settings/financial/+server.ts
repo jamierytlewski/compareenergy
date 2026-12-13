@@ -7,6 +7,7 @@ import {
 } from '../../../../db/schema';
 import { getDb, type AppDb } from '#lib/server/db.ts';
 import { logError } from '#lib/server/log.ts';
+import { isPlainObject, isValidIsoDate } from '#lib/server/validation.ts';
 
 async function verifySiteAccess(
 	db: AppDb,
@@ -71,9 +72,9 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 				notes: null
 			}
 		});
-	} catch (err: any) {
+	} catch (err: unknown) {
 		logError('financial_settings_fetch_failed', undefined, err);
-		return json({ error: err.message || 'Failed to fetch settings' }, { status: 500 });
+		return json({ error: 'Failed to fetch settings' }, { status: 500 });
 	}
 };
 
@@ -85,23 +86,39 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			return json({ error: 'Unauthorized: login required' }, { status: 401 });
 		}
 
-		let body: {
-			site_id: string;
-			net_system_cost?: number;
-			install_date?: string;
-			notes?: string;
-		};
+		let parsedBody: unknown;
 		try {
-			body = (await request.json()) as typeof body;
+			parsedBody = await request.json();
 		} catch {
 			return json({ error: 'Invalid JSON request body' }, { status: 400 });
 		}
-
-		const { site_id, net_system_cost, install_date, notes } = body;
-
-		if (!site_id) {
-			return json({ error: 'Missing site_id parameter' }, { status: 400 });
+		if (!isPlainObject(parsedBody)) {
+			return json({ error: 'Invalid JSON request body' }, { status: 400 });
 		}
+
+		const site_id = typeof parsedBody.site_id === 'string' ? parsedBody.site_id.trim() : '';
+		const net_system_cost = parsedBody.net_system_cost;
+		const rawInstallDate = parsedBody.install_date;
+		const rawNotes = parsedBody.notes;
+
+		if (!site_id || site_id.length > 128) {
+			return json({ error: 'Invalid or missing site_id parameter' }, { status: 400 });
+		}
+		if (
+			rawInstallDate !== undefined &&
+			rawInstallDate !== null &&
+			rawInstallDate !== '' &&
+			!isValidIsoDate(rawInstallDate)
+		) {
+			return json({ error: 'install_date must be a valid YYYY-MM-DD date' }, { status: 400 });
+		}
+		if (rawNotes !== undefined && rawNotes !== null && typeof rawNotes !== 'string') {
+			return json({ error: 'notes must be a string' }, { status: 400 });
+		}
+		const install_date =
+			typeof rawInstallDate === 'string' && rawInstallDate.trim() ? rawInstallDate.trim() : null;
+		const notes =
+			typeof rawNotes === 'string' && rawNotes.trim() ? rawNotes.trim().slice(0, 1000) : null;
 
 		const parsedCost =
 			net_system_cost !== undefined && net_system_cost !== null ? Number(net_system_cost) : 25000;
@@ -141,8 +158,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 
 		return json({ success: true });
-	} catch (err: any) {
+	} catch (err: unknown) {
 		logError('financial_settings_update_failed', undefined, err);
-		return json({ error: err.message || 'Failed to update settings' }, { status: 500 });
+		return json({ error: 'Failed to update settings' }, { status: 500 });
 	}
 };

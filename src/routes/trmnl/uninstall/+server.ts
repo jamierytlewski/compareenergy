@@ -1,13 +1,13 @@
 import { error as kitError, json } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { eq, or } from 'drizzle-orm';
 import { trmnlDevicesTable } from '../../../db/schema';
-import { verifySecretConstantTime } from '#lib/server/crypto.ts';
+import { hashTrmnlAccessToken, verifyTrmnlAccessToken } from '#lib/server/crypto.ts';
 import { getDb } from '#lib/server/db.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request }) => {
 	const authHeader = request.headers.get('authorization');
-	const token = authHeader ? authHeader.split(' ')[1]?.trim() || '' : '';
+	const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 	if (!token) {
 		throw kitError(401, 'Missing Authorization bearer token');
 	}
@@ -38,14 +38,22 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ status: 'ok' });
 		}
 
-		const isAuthorized = await verifySecretConstantTime(token, device.trmnl_access_token);
+		const isAuthorized = await verifyTrmnlAccessToken(token, device.trmnl_access_token);
 		if (!isAuthorized) {
 			throw kitError(401, 'Invalid TRMNL access token');
 		}
 
 		await db.delete(trmnlDevicesTable).where(eq(trmnlDevicesTable.id, device.id));
 	} else {
-		await db.delete(trmnlDevicesTable).where(eq(trmnlDevicesTable.trmnl_access_token, token));
+		const hashedToken = await hashTrmnlAccessToken(token);
+		await db
+			.delete(trmnlDevicesTable)
+			.where(
+				or(
+					eq(trmnlDevicesTable.trmnl_access_token, hashedToken),
+					eq(trmnlDevicesTable.trmnl_access_token, token)
+				)
+			);
 	}
 
 	return json({ status: 'ok' });

@@ -293,7 +293,7 @@
 								</div>
 								<form method="POST" action="?/verify_pin" use:enhance={enhanceAction('verify_pin')}>
 									<input type="hidden" name="auth_code" value={form.pinData.code} />
-									<input type="hidden" name="api_key" value={form.pinData.apiKeyProvided} />
+									<input type="hidden" name="api_key" value={apiKey} />
 									<button
 										type="submit"
 										disabled={busyAction === 'verify_pin'}

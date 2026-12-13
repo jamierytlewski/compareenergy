@@ -27,6 +27,22 @@ function sanitizeRedirect(raw: string | null, origin: string): string {
 	}
 }
 
+const LOGIN_ERROR_MESSAGES: Record<string, string> = {
+	access_denied: 'Sign-in was cancelled or denied by the identity provider.',
+	oauth_error: 'OAuth authentication failed. Please try again.',
+	unauthorized: 'This CompareEnergy instance is restricted to authorized household emails.',
+	session_expired: 'Your session expired. Please sign in again.'
+};
+
+function sanitizeLoginError(raw: string | null): string | null {
+	if (!raw) return null;
+	const normalized = raw.trim().toLowerCase();
+	return (
+		LOGIN_ERROR_MESSAGES[normalized] ??
+		'Authentication could not be completed. Please try signing in again.'
+	);
+}
+
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const safeRedirect = sanitizeRedirect(url.searchParams.get('redirect'), url.origin);
 
@@ -37,6 +53,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	return {
 		providers: getEnabledSocialProviders(),
 		redirectTo: safeRedirect,
-		error: url.searchParams.get('error')
+		error: sanitizeLoginError(url.searchParams.get('error'))
 	};
 };

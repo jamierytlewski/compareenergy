@@ -6,17 +6,17 @@
       <div class="flex flex--col flex--left flex--between gap--xsmall" style="flex: 1">
         <span class="label label--small">ENPHASE TODAY</span>
         <span class="value value--base value--tnums">{{ solar_compare.today_enphase_kwh | round: 1 }} kWh</span>
-        <span class="label label--small">{{ range | upcase }}: {{ solar_compare.range_enphase_kwh | round: 1 }} kWh</span>
+        <span class="label label--small">{{ range | upcase | escape }}: {{ solar_compare.range_enphase_kwh | round: 1 }} kWh</span>
       </div>
       <div class="divider--v" style="align-self: stretch"></div>
       <div class="flex flex--col flex--left flex--between gap--xsmall" style="flex: 1">
         <span class="label label--small">TESLA TODAY</span>
         <span class="value value--base value--tnums">{{ solar_compare.today_tesla_kwh | round: 1 }} kWh</span>
-        <span class="label label--small">{{ range | upcase }}: {{ solar_compare.range_tesla_kwh | round: 1 }} kWh</span>
+        <span class="label label--small">{{ range | upcase | escape }}: {{ solar_compare.range_tesla_kwh | round: 1 }} kWh</span>
       </div>
       <div class="divider--v" style="align-self: stretch"></div>
       <div class="flex flex--col flex--left flex--between gap--xsmall" style="flex: 1">
-        <span class="label label--small">{{ range | upcase }} VARIANCE</span>
+        <span class="label label--small">{{ range | upcase | escape }} VARIANCE</span>
         <span class="value value--base value--tnums">{% if solar_compare.variance_pct > 0 %}+{% endif %}{{ solar_compare.variance_pct | round: 1 }}%</span>
         <span class="label label--small">Enphase vs Tesla</span>
       </div>
@@ -27,7 +27,7 @@
       <div class="flex flex--col flex--left flex--between gap--xsmall" style="flex: 1">
         <span class="label label--small">TOTAL SAVED</span>
         <span class="value value--base value--tnums">${{ savings.total_saved | round: 0 }}</span>
-        <span class="label label--small">Est. {{ savings.estimated_break_even_date }}</span>
+        <span class="label label--small">Est. {{ savings.estimated_break_even_date | escape }}</span>
       </div>
       <div class="divider--v" style="align-self: stretch"></div>
       <div class="flex flex--col flex--left flex--between gap--xsmall" style="flex: 1">

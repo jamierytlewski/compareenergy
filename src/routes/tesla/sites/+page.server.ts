@@ -2,6 +2,7 @@ import { redirect, type Actions } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { sitesTable, userEnergySitesTable, usersTable } from '../../../db/schema';
 import { isJwtExpiringSoon } from '#lib/jwt.ts';
+import { decryptSecret } from '#lib/server/crypto.ts';
 import { getDb } from '#lib/server/db.ts';
 import { logError } from '#lib/server/log.ts';
 import {
@@ -12,34 +13,48 @@ import {
 import { getProducts, refreshTeslaToken } from '#lib/tesla.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, url, locals }) => {
+export interface SafeTeslaProduct {
+	id: string;
+	energy_site_id: number;
+	site_name: string | null;
+	resource_type: string | null;
+}
+
+async function resolveUserTeslaTokens(
+	db: ReturnType<typeof getDb>,
+	userId: string,
+	email: string
+): Promise<{ accessToken: string | null; refreshToken: string | null }> {
+	const conn = await getUserProviderConnection(db, userId, 'tesla');
+	if (conn?.access_token && conn?.refresh_token) {
+		return { accessToken: conn.access_token, refreshToken: conn.refresh_token };
+	}
+
+	const userRows = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
+	if (userRows[0]) {
+		const [accessToken, refreshToken] = await Promise.all([
+			decryptSecret(userRows[0].access_token),
+			decryptSecret(userRows[0].refresh_token)
+		]);
+		return { accessToken, refreshToken };
+	}
+
+	return { accessToken: null, refreshToken: null };
+}
+
+export const load: PageServerLoad = async ({ cookies, locals }) => {
 	const email = locals.user?.email;
 	const userId = locals.user?.id;
 	if (!email || !userId) {
 		redirect(303, '/login?redirect=/tesla/sites');
 	}
 
-	let accessToken = cookies.get('access_token');
-	let refreshToken = cookies.get('refresh_token');
+	// Clear any legacy unscoped Tesla token cookies
+	cookies.delete('access_token', { path: '/' });
+	cookies.delete('refresh_token', { path: '/' });
 
 	const db = getDb();
-	if (!accessToken || !refreshToken) {
-		const conn = await getUserProviderConnection(db, userId, 'tesla');
-		if (conn?.access_token && conn?.refresh_token) {
-			accessToken = conn.access_token;
-			refreshToken = conn.refresh_token;
-		} else {
-			const userRows = await db
-				.select()
-				.from(usersTable)
-				.where(eq(usersTable.email, email))
-				.limit(1);
-			if (userRows[0]) {
-				accessToken = userRows[0].access_token;
-				refreshToken = userRows[0].refresh_token;
-			}
-		}
-	}
+	let { accessToken, refreshToken } = await resolveUserTeslaTokens(db, userId, email);
 
 	if (!accessToken || !refreshToken) {
 		return {
@@ -51,25 +66,12 @@ export const load: PageServerLoad = async ({ cookies, url, locals }) => {
 
 	try {
 		if (isJwtExpiringSoon(accessToken)) {
-			const token = await refreshTeslaToken(refreshToken);
+			const token = await refreshTeslaToken(refreshToken, { userId, email });
 			accessToken = token.access_token;
-			refreshToken = token.refresh_token;
-			const secure = url.protocol === 'https:';
-			cookies.set('access_token', token.access_token, {
-				path: '/',
-				httpOnly: true,
-				secure,
-				sameSite: 'lax'
-			});
-			cookies.set('refresh_token', token.refresh_token, {
-				path: '/',
-				httpOnly: true,
-				secure,
-				sameSite: 'lax'
-			});
+			refreshToken = token.refresh_token || refreshToken;
 		}
 
-		const [item, existingSites] = await Promise.all([
+		const [products, existingSites] = await Promise.all([
 			getProducts(accessToken),
 			db
 				.select({ site_id: userEnergySitesTable.site_id })
@@ -77,8 +79,17 @@ export const load: PageServerLoad = async ({ cookies, url, locals }) => {
 				.where(eq(userEnergySitesTable.user_email, email))
 		]);
 
+		const safeProducts: SafeTeslaProduct[] = (products.response ?? [])
+			.filter((p): p is typeof p & { energy_site_id: number } => p.energy_site_id != null)
+			.map((p) => ({
+				id: String(p.id),
+				energy_site_id: p.energy_site_id,
+				site_name: p.site_name ?? null,
+				resource_type: p.resource_type ?? null
+			}));
+
 		return {
-			item,
+			item: { response: safeProducts },
 			selectedSiteIds: existingSites.map((s) => s.site_id),
 			error: null as string | null
 		};
@@ -93,7 +104,7 @@ export const load: PageServerLoad = async ({ cookies, url, locals }) => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, locals }) => {
+	default: async ({ request, locals }) => {
 		const email = locals.user?.email;
 		const userId = locals.user?.id;
 		if (!email || !userId) {
@@ -110,13 +121,7 @@ export const actions: Actions = {
 		const db = getDb();
 
 		try {
-			let accessToken = cookies.get('access_token');
-			let refreshToken = cookies.get('refresh_token');
-			if (!accessToken || !refreshToken) {
-				const existingConn = await getUserProviderConnection(db, userId, 'tesla');
-				accessToken = existingConn?.access_token;
-				refreshToken = existingConn?.refresh_token ?? undefined;
-			}
+			let { accessToken, refreshToken } = await resolveUserTeslaTokens(db, userId, email);
 			if (!accessToken) {
 				return { success: false, error: 'Connect your Tesla account before selecting sites.' };
 			}
@@ -127,7 +132,7 @@ export const actions: Actions = {
 						error: 'Reconnect your Tesla account to verify site ownership.'
 					};
 				}
-				const token = await refreshTeslaToken(refreshToken);
+				const token = await refreshTeslaToken(refreshToken, { userId, email });
 				accessToken = token.access_token;
 				refreshToken = token.refresh_token || refreshToken;
 			}

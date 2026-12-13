@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import {
 	enphaseTokensTable,
 	providerConnectionsTable,
@@ -7,6 +7,7 @@ import {
 	type ProviderConnection,
 	type Site
 } from '../../db/schema';
+import { decryptSecret, encryptSecret } from './crypto';
 import type { AppDb } from './db';
 
 export type EnergyProvider = 'tesla' | 'enphase' | 'utilityapi' | 'ecobee';
@@ -23,6 +24,7 @@ export async function getOrCreateDefaultSite(
 		.select()
 		.from(sitesTable)
 		.where(eq(sitesTable.user_id, user.id))
+		.orderBy(asc(sitesTable.created_at), asc(sitesTable.id))
 		.limit(1);
 
 	const [legacyTeslaSites, enphaseTokens, connections] = await Promise.all([
@@ -92,11 +94,17 @@ export async function getOrCreateDefaultSite(
 	};
 
 	await db.insert(sitesTable).values(newSite);
-	return newSite;
+	const earliest = await db
+		.select()
+		.from(sitesTable)
+		.where(eq(sitesTable.user_id, user.id))
+		.orderBy(asc(sitesTable.created_at), asc(sitesTable.id))
+		.limit(1);
+	return earliest[0] ?? newSite;
 }
 
 /**
- * Fetches a user's connection record for a specific provider.
+ * Fetches a user's connection record for a specific provider with decrypted OAuth tokens.
  */
 export async function getUserProviderConnection(
 	db: AppDb,
@@ -115,11 +123,24 @@ export async function getUserProviderConnection(
 		.orderBy(desc(providerConnectionsTable.updated_at))
 		.limit(1);
 
-	return rows[0] ?? null;
+	const row = rows[0];
+	if (!row) return null;
+
+	const [accessToken, refreshToken] = await Promise.all([
+		decryptSecret(row.access_token),
+		decryptSecret(row.refresh_token)
+	]);
+
+	return {
+		...row,
+		access_token: accessToken ?? '',
+		refresh_token: refreshToken
+	};
 }
 
 /**
- * Inserts or updates a provider connection cleanly without relying on SQLite NULL uniqueness.
+ * Inserts or updates a provider connection cleanly without relying on SQLite NULL uniqueness,
+ * encrypting OAuth tokens at rest before writing to D1.
  */
 export async function upsertProviderConnection(
 	db: AppDb,
@@ -137,16 +158,22 @@ export async function upsertProviderConnection(
 ): Promise<ProviderConnection> {
 	const existing = await getUserProviderConnection(db, input.userId, input.provider);
 	const nowIso = new Date().toISOString();
+	const plaintextRefresh =
+		input.refreshToken !== undefined ? input.refreshToken : (existing?.refresh_token ?? null);
+	const [encryptedAccess, encryptedRefresh] = await Promise.all([
+		encryptSecret(input.accessToken),
+		plaintextRefresh ? encryptSecret(plaintextRefresh) : Promise.resolve(plaintextRefresh)
+	]);
 
 	if (existing) {
-		const patch = {
+		const dbPatch = {
 			site_id: input.siteId ?? existing.site_id,
 			external_account_id:
 				input.externalAccountId !== undefined
 					? input.externalAccountId
 					: existing.external_account_id,
-			access_token: input.accessToken,
-			refresh_token: input.refreshToken !== undefined ? input.refreshToken : existing.refresh_token,
+			access_token: encryptedAccess,
+			refresh_token: encryptedRefresh,
 			expires_at: input.expiresAt !== undefined ? input.expiresAt : existing.expires_at,
 			last_sync_at: input.lastSyncAt !== undefined ? input.lastSyncAt : existing.last_sync_at,
 			metadata_json: input.metadataJson !== undefined ? input.metadataJson : existing.metadata_json,
@@ -155,20 +182,26 @@ export async function upsertProviderConnection(
 
 		await db
 			.update(providerConnectionsTable)
-			.set(patch)
+			.set(dbPatch)
 			.where(eq(providerConnectionsTable.id, existing.id));
 
-		return { ...existing, ...patch };
+		return {
+			...existing,
+			...dbPatch,
+			access_token: input.accessToken,
+			refresh_token: plaintextRefresh
+		};
 	}
 
-	const created: ProviderConnection = {
-		id: crypto.randomUUID(),
+	const id = crypto.randomUUID();
+	const dbRow: ProviderConnection = {
+		id,
 		user_id: input.userId,
 		site_id: input.siteId,
 		provider: input.provider,
 		external_account_id: input.externalAccountId ?? null,
-		access_token: input.accessToken,
-		refresh_token: input.refreshToken ?? null,
+		access_token: encryptedAccess,
+		refresh_token: encryptedRefresh,
 		expires_at: input.expiresAt ?? null,
 		last_sync_at: input.lastSyncAt ?? null,
 		metadata_json: input.metadataJson ?? null,
@@ -176,6 +209,10 @@ export async function upsertProviderConnection(
 		updated_at: nowIso
 	};
 
-	await db.insert(providerConnectionsTable).values(created);
-	return created;
+	await db.insert(providerConnectionsTable).values(dbRow);
+	return {
+		...dbRow,
+		access_token: input.accessToken,
+		refresh_token: plaintextRefresh
+	};
 }

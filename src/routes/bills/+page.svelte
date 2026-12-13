@@ -101,7 +101,7 @@
 	);
 
 	function handleSiteChange(newSiteId: string) {
-		goto(`/bills?site_id=${newSiteId}`);
+		goto(`/bills?site_id=${encodeURIComponent(newSiteId)}`);
 	}
 
 	function parserBadgeInfo(source: string | null | undefined) {
@@ -1029,7 +1029,7 @@
 										</td>
 										<td class="text-right">
 											<div class="flex flex-wrap items-center justify-end gap-2">
-												{#if bill.r2_object_key}
+												{#if bill.hasPdf}
 													<a
 														href="/api/bills/{bill.id}/pdf"
 														target="_blank"

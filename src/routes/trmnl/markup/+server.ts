@@ -13,10 +13,11 @@ import {
 import { syncEnphaseHourly } from '#lib/enphase.ts';
 import { getJwtExpiry } from '#lib/jwt.ts';
 import { getPaybackSummary } from '#lib/savingsEngine.ts';
-import { verifySecretConstantTime } from '#lib/server/crypto.ts';
+import { decryptSecret, verifyTrmnlAccessToken } from '#lib/server/crypto.ts';
 import { getDb } from '#lib/server/db.ts';
 import { logError, logWarn } from '#lib/server/log.ts';
 import { formatDateInTimeZone, toSiteLocalDate } from '#lib/server/timezone.ts';
+import { isValidTeslaSiteId } from '#lib/server/validation.ts';
 import { refreshTeslaToken } from '#lib/tesla.ts';
 import {
 	normalizeViewMode,
@@ -39,12 +40,18 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	if (!authHeader) {
 		throw kitError(401, 'Missing Authorization header');
 	}
-	const token = authHeader.split(' ')[1]?.trim();
+	const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 	if (!token) {
 		throw kitError(401, 'Invalid Authorization header format');
 	}
 
-	const form = await request.formData();
+	let form: FormData;
+	try {
+		form = await request.formData();
+	} catch {
+		throw kitError(400, 'Invalid form payload');
+	}
+
 	const rawUuid = form.get('user_uuid');
 	const uuid = typeof rawUuid === 'string' ? rawUuid.trim() : '';
 	if (!uuid) {
@@ -70,22 +77,24 @@ export const POST: RequestHandler = async ({ request, url }) => {
 		return json({ error: 'No TRMNL device found for user_uuid' }, { status: 404 });
 	}
 
-	if (!(await verifySecretConstantTime(token, device.trmnl_access_token))) {
+	if (!(await verifyTrmnlAccessToken(token, device.trmnl_access_token))) {
 		throw kitError(401, 'Invalid TRMNL access token');
 	}
 
-	const siteId = device.energy_site_id || device.site_id || '';
-	const siteConditions = [];
-	if (device.site_id) siteConditions.push(eq(sitesTable.id, device.site_id));
-	if (siteId) siteConditions.push(eq(sitesTable.tesla_site_id, siteId));
-	if (device.user_id) siteConditions.push(eq(sitesTable.user_id, device.user_id));
-
+	const siteId = device.energy_site_id || '';
 	let timeZone = filters['trmnl[user][time_zone_iana]']?.trim() || 'America/Detroit';
-	if (siteConditions.length > 0) {
+	if (device.user_id) {
+		const siteLookupConditions = [];
+		if (device.site_id) siteLookupConditions.push(eq(sitesTable.id, device.site_id));
+		if (siteId) siteLookupConditions.push(eq(sitesTable.tesla_site_id, siteId));
+		const whereClause =
+			siteLookupConditions.length > 0
+				? and(eq(sitesTable.user_id, device.user_id), or(...siteLookupConditions))
+				: eq(sitesTable.user_id, device.user_id);
 		const siteRows = await db
 			.select({ timezone: sitesTable.timezone })
 			.from(sitesTable)
-			.where(siteConditions.length === 1 ? siteConditions[0] : or(...siteConditions))
+			.where(whereClause)
 			.limit(1);
 		if (siteRows[0]?.timezone) {
 			timeZone = siteRows[0].timezone;
@@ -100,13 +109,18 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	const audience = env.AUDIENCE || 'https://fleet-api.prd.na.vn.cloud.tesla.com';
 
 	// Refresh Tesla access token if needed and device has Tesla credentials
-	let accessToken = device.access_token || '';
-	if (accessToken && device.refresh_token) {
+	let accessToken = (await decryptSecret(device.access_token)) || '';
+	const refreshToken = await decryptSecret(device.refresh_token);
+	if (accessToken && refreshToken) {
 		const expiry = getJwtExpiry(accessToken);
 		const expired = expiry ? Date.now() > expiry : true;
 		if (expired) {
 			try {
-				const newToken = await refreshTeslaToken(device.refresh_token, uuid);
+				const newToken = await refreshTeslaToken(refreshToken, {
+					uuid,
+					userId: device.user_id ?? undefined,
+					email: device.user_email ?? undefined
+				});
 				accessToken = newToken.access_token;
 			} catch (err) {
 				logError('trmnl_markup_tesla_refresh_failed', { uuid }, err);
@@ -118,14 +132,15 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	let timeSeries: TimeSeries[] = [];
 	let batteryPct = 0;
 
-	if (accessToken && siteId) {
+	if (accessToken && isValidTeslaSiteId(siteId)) {
 		const encodedTz = encodeURIComponent(timeZone);
+		const encodedSiteId = encodeURIComponent(siteId);
 		const [historyRes, statusRes] = await Promise.all([
 			fetch(
-				`${audience}/api/1/energy_sites/${siteId}/calendar_history?kind=energy&period=day&time_zone=${encodedTz}`,
+				`${audience}/api/1/energy_sites/${encodedSiteId}/calendar_history?kind=energy&period=day&time_zone=${encodedTz}`,
 				{ headers: { Authorization: `Bearer ${accessToken}` } }
 			),
-			fetch(`${audience}/api/1/energy_sites/${siteId}/live_status`, {
+			fetch(`${audience}/api/1/energy_sites/${encodedSiteId}/live_status`, {
 				headers: { Authorization: `Bearer ${accessToken}` }
 			})
 		]);
@@ -143,7 +158,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 
 	// Persist fetched Tesla intervals and trigger throttled Enphase sync in background
 	const bgPromises: Promise<unknown>[] = [];
-	if (siteId && timeSeries.length > 0) {
+	if (isValidTeslaSiteId(siteId) && timeSeries.length > 0) {
 		bgPromises.push(upsertEnergyData(db, siteId, timeSeries));
 	}
 	if (device.user_email) {
@@ -215,7 +230,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 
 		const todayTeslaKwh = totals.solar_energy_exported / 1000;
 		let sevenDayTeslaKwh = todayTeslaKwh;
-		if (siteId) {
+		if (device.user_id && isValidTeslaSiteId(siteId)) {
 			const teslaRows = await db
 				.select({
 					timestamp: energyTable.timestamp,
@@ -257,8 +272,9 @@ export const POST: RequestHandler = async ({ request, url }) => {
 			instanceLabel
 		);
 	} else if (viewMode === 'savings') {
-		const payback = siteId
-			? await getPaybackSummary(db, siteId)
+		const hasOwnerScope = Boolean(device.user_email && siteId);
+		const payback = hasOwnerScope
+			? await getPaybackSummary(db, siteId, device.user_email ?? undefined)
 			: {
 					totalSavingsToDate: 0,
 					percentPaidOff: 0,
@@ -266,14 +282,20 @@ export const POST: RequestHandler = async ({ request, url }) => {
 					estimatedBreakEvenDate: 'N/A'
 				};
 
-		const latestBills = siteId
-			? await db
-					.select()
-					.from(utilityBillsTable)
-					.where(eq(utilityBillsTable.site_id, siteId))
-					.orderBy(desc(utilityBillsTable.start_date))
-					.limit(1)
-			: [];
+		const latestBills =
+			hasOwnerScope && device.user_email
+				? await db
+						.select()
+						.from(utilityBillsTable)
+						.where(
+							and(
+								eq(utilityBillsTable.site_id, siteId),
+								eq(utilityBillsTable.user_email, device.user_email)
+							)
+						)
+						.orderBy(desc(utilityBillsTable.start_date))
+						.limit(1)
+				: [];
 
 		markupPayload = renderSavingsMarkup(
 			{

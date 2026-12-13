@@ -1,10 +1,12 @@
 export const TRMNL_JWKS_URL = 'https://trmnl.com/.well-known/jwks.json';
 
 const JWKS_CACHE_TTL_MS = 60 * 60 * 1000;
+const JWKS_FORCE_REFRESH_COOLDOWN_MS = 60 * 1000;
 
 export interface TrmnlJwtClaims {
 	sub: string;
 	aud?: string | string[];
+	iss?: string;
 	exp: number;
 	iat?: number;
 	nbf?: number;
@@ -26,9 +28,13 @@ interface JwksPayload {
 }
 
 const jwksCache = new Map<string, { fetchedAt: number; keys: JwkWithKid[] }>();
+const lastForceRefreshAt = new Map<string, number>();
+const inFlightJwksFetches = new Map<string, Promise<JwkWithKid[]>>();
 
 export function clearTrmnlJwksCache(): void {
 	jwksCache.clear();
+	lastForceRefreshAt.clear();
+	inFlightJwksFetches.clear();
 }
 
 function base64UrlToUint8Array(input: string): Uint8Array<ArrayBuffer> {
@@ -53,25 +59,50 @@ function decodeJsonSegment<T>(segment: string): T | null {
 	}
 }
 
-async function fetchJwksKeys(jwksUrl: string, forceRefresh: boolean): Promise<JwkWithKid[]> {
-	const now = Date.now();
+async function fetchJwksKeys(
+	jwksUrl: string,
+	forceRefresh: boolean,
+	nowMs = Date.now()
+): Promise<JwkWithKid[]> {
 	const cached = jwksCache.get(jwksUrl);
-	if (!forceRefresh && cached && now - cached.fetchedAt < JWKS_CACHE_TTL_MS) {
+	if (!forceRefresh && cached && nowMs - cached.fetchedAt < JWKS_CACHE_TTL_MS) {
 		return cached.keys;
 	}
 
-	const res = await fetch(jwksUrl, {
-		headers: { Accept: 'application/json' },
-		signal: AbortSignal.timeout(5000)
-	});
-	if (!res.ok) {
-		throw new Error(`JWKS fetch failed (${res.status})`);
+	if (forceRefresh) {
+		const lastForce = lastForceRefreshAt.get(jwksUrl);
+		if (cached && lastForce !== undefined && nowMs - lastForce < JWKS_FORCE_REFRESH_COOLDOWN_MS) {
+			return cached.keys;
+		}
+		lastForceRefreshAt.set(jwksUrl, nowMs);
 	}
 
-	const data = (await res.json()) as JwksPayload;
-	const keys = Array.isArray(data.keys) ? data.keys : [];
-	jwksCache.set(jwksUrl, { fetchedAt: now, keys });
-	return keys;
+	const existingInFlight = inFlightJwksFetches.get(jwksUrl);
+	if (existingInFlight) {
+		return existingInFlight;
+	}
+
+	const fetchPromise = (async () => {
+		const res = await fetch(jwksUrl, {
+			headers: { Accept: 'application/json' },
+			signal: AbortSignal.timeout(5000)
+		});
+		if (!res.ok) {
+			throw new Error(`JWKS fetch failed (${res.status})`);
+		}
+
+		const data = (await res.json()) as JwksPayload;
+		const keys = Array.isArray(data.keys) ? data.keys : [];
+		jwksCache.set(jwksUrl, { fetchedAt: Date.now(), keys });
+		return keys;
+	})();
+
+	inFlightJwksFetches.set(jwksUrl, fetchPromise);
+	try {
+		return await fetchPromise;
+	} finally {
+		inFlightJwksFetches.delete(jwksUrl);
+	}
 }
 
 function selectSigningJwk(keys: JwkWithKid[], kid?: string): JwkWithKid | null {
@@ -90,13 +121,15 @@ function audienceMatches(aud: unknown, expectedAud: string): boolean {
 
 /**
  * Verifies a TRMNL Plugin Management RS256 JWT against TRMNL's JWKS endpoint,
- * validating `sub`, `aud` (when configured), and `exp`/`nbf` timestamps.
+ * validating `sub`, `aud`, optional `iss`, and `exp`/`nbf` timestamps.
  */
 export async function verifyTrmnlManagementJwt(
 	token: string,
 	options: {
 		expectedUuid: string;
 		expectedAudience?: string | null;
+		requireAudience?: boolean;
+		expectedIssuer?: string | null;
 		jwksUrl?: string;
 		nowMs?: number;
 		clockSkewSec?: number;
@@ -124,11 +157,20 @@ export async function verifyTrmnlManagementJwt(
 	}
 
 	const expectedAud = options.expectedAudience?.trim();
+	if (options.requireAudience && !expectedAud) {
+		return { valid: false, reason: 'missing_expected_audience' };
+	}
 	if (expectedAud && !audienceMatches(payload.aud, expectedAud)) {
 		return { valid: false, reason: 'aud_mismatch' };
 	}
 
-	const nowSec = Math.floor((options.nowMs ?? Date.now()) / 1000);
+	const expectedIss = options.expectedIssuer?.trim();
+	if (expectedIss && (typeof payload.iss !== 'string' || payload.iss !== expectedIss)) {
+		return { valid: false, reason: 'iss_mismatch' };
+	}
+
+	const nowMs = options.nowMs ?? Date.now();
+	const nowSec = Math.floor(nowMs / 1000);
 	const clockSkewSec = options.clockSkewSec ?? 30;
 
 	if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
@@ -151,9 +193,9 @@ export async function verifyTrmnlManagementJwt(
 
 	let keys: JwkWithKid[];
 	try {
-		keys = await fetchJwksKeys(jwksUrl, false);
+		keys = await fetchJwksKeys(jwksUrl, false, nowMs);
 		if (kid && !selectSigningJwk(keys, kid)) {
-			keys = await fetchJwksKeys(jwksUrl, true);
+			keys = await fetchJwksKeys(jwksUrl, true, nowMs);
 		}
 	} catch {
 		return { valid: false, reason: 'jwks_unavailable' };

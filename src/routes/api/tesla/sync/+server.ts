@@ -10,8 +10,11 @@ import {
 	usersTable
 } from '../../../../db/schema';
 import { isJwtExpiringSoon } from '#lib/jwt.ts';
+import { decryptSecret } from '#lib/server/crypto.ts';
 import { getDb, type AppDb } from '#lib/server/db.ts';
+import { logError } from '#lib/server/log.ts';
 import { formatDateInTimeZone } from '#lib/server/timezone.ts';
+import { isPlainObject, isValidIsoDate, isValidTeslaSiteId } from '#lib/server/validation.ts';
 import { refreshTeslaToken } from '#lib/tesla.ts';
 import type { EnergyHistory } from '../../../../models/EnergyHistory';
 import type { TeslaResponse } from '../../../../models/TeslaResponse';
@@ -19,13 +22,6 @@ import type { TeslaResponse } from '../../../../models/TeslaResponse';
 type UserEnergySite = typeof userEnergySitesTable.$inferSelect;
 
 const MAX_DAYS_PER_INVOCATION = 30;
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-function isValidIsoDate(dateStr: unknown): dateStr is string {
-	if (typeof dateStr !== 'string' || !ISO_DATE_RE.test(dateStr)) return false;
-	const d = new Date(`${dateStr}T00:00:00.000Z`);
-	return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === dateStr;
-}
 
 function shiftIsoDate(dateStr: string, deltaDays: number): string {
 	const d = new Date(`${dateStr}T12:00:00.000Z`);
@@ -59,8 +55,7 @@ async function resolveSiteTimezone(db: AppDb, userId: string): Promise<string> {
 async function resolveValidTeslaAccessToken(
 	db: AppDb,
 	userId: string,
-	email: string,
-	cookieAccessToken?: string
+	email: string
 ): Promise<string | null> {
 	const connRows = await db
 		.select()
@@ -69,43 +64,27 @@ async function resolveValidTeslaAccessToken(
 	const teslaConn = connRows.find((c) => c.provider === 'tesla');
 
 	if (teslaConn) {
-		let accessToken = teslaConn.access_token;
-		if (isJwtExpiringSoon(accessToken, 5 * 60 * 1000) && teslaConn.refresh_token) {
-			const refreshed = await refreshTeslaToken(teslaConn.refresh_token);
+		let accessToken = (await decryptSecret(teslaConn.access_token)) ?? '';
+		const refreshToken = await decryptSecret(teslaConn.refresh_token);
+		if (accessToken && isJwtExpiringSoon(accessToken, 5 * 60 * 1000) && refreshToken) {
+			const refreshed = await refreshTeslaToken(refreshToken, { userId, email });
 			accessToken = refreshed.access_token;
-			const nowIso = new Date().toISOString();
-			await db
-				.update(providerConnectionsTable)
-				.set({
-					access_token: refreshed.access_token,
-					refresh_token: refreshed.refresh_token || teslaConn.refresh_token,
-					updated_at: nowIso
-				})
-				.where(eq(providerConnectionsTable.id, teslaConn.id));
 		}
-		return accessToken;
+		return accessToken || null;
 	}
 
 	const userRows = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
 	if (userRows[0]) {
-		let accessToken = userRows[0].access_token;
-		if (isJwtExpiringSoon(accessToken, 5 * 60 * 1000) && userRows[0].refresh_token) {
-			const refreshed = await refreshTeslaToken(userRows[0].refresh_token);
+		let accessToken = (await decryptSecret(userRows[0].access_token)) ?? '';
+		const refreshToken = await decryptSecret(userRows[0].refresh_token);
+		if (accessToken && isJwtExpiringSoon(accessToken, 5 * 60 * 1000) && refreshToken) {
+			const refreshed = await refreshTeslaToken(refreshToken, { userId, email });
 			accessToken = refreshed.access_token;
-			await db
-				.update(usersTable)
-				.set({
-					access_token: refreshed.access_token,
-					refresh_token: refreshed.refresh_token || userRows[0].refresh_token
-				})
-				.where(eq(usersTable.email, email));
 		}
-		return accessToken;
+		return accessToken || null;
 	}
 
-	return cookieAccessToken && !isJwtExpiringSoon(cookieAccessToken, 60 * 1000)
-		? cookieAccessToken
-		: null;
+	return null;
 }
 
 async function fetchAndUpsertTeslaDay(
@@ -118,6 +97,10 @@ async function fetchAndUpsertTeslaDay(
 	onProgress: (msg: string) => void,
 	signal?: AbortSignal
 ) {
+	if (!isValidTeslaSiteId(site.site_id)) {
+		onProgress(`Skipping invalid Tesla site ID`);
+		return { success: false, count: 0 };
+	}
 	const startDate = `${dayStr}T00:00:00Z`;
 	const endDate = `${dayStr}T23:59:59Z`;
 	const params = new URLSearchParams({
@@ -129,7 +112,7 @@ async function fetchAndUpsertTeslaDay(
 	});
 
 	const res = await fetch(
-		`${audience}/api/1/energy_sites/${site.site_id}/calendar_history?${params.toString()}`,
+		`${audience}/api/1/energy_sites/${encodeURIComponent(site.site_id)}/calendar_history?${params.toString()}`,
 		{ headers: { Authorization: `Bearer ${access_token}` }, signal }
 	);
 
@@ -158,19 +141,23 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 		return json({ error: 'Unauthorized: sign in required' }, { status: 401 });
 	}
 
-	let body: {
-		type?: 'latest' | 'range' | 'all';
-		start?: string;
-		end?: string;
-		cursor?: string;
-	};
+	let parsedBody: unknown;
 	try {
-		body = (await request.json()) as typeof body;
+		parsedBody = await request.json();
 	} catch {
 		return json({ error: 'Invalid JSON request body' }, { status: 400 });
 	}
+	if (!isPlainObject(parsedBody)) {
+		return json({ error: 'Invalid JSON request body' }, { status: 400 });
+	}
 
-	const { type = 'latest', start, end, cursor } = body;
+	const type =
+		parsedBody.type === 'range' || parsedBody.type === 'all' || parsedBody.type === 'latest'
+			? parsedBody.type
+			: 'latest';
+	const start = parsedBody.start;
+	const end = parsedBody.end;
+	const cursor = parsedBody.cursor;
 
 	if (start !== undefined && start !== null && !isValidIsoDate(start)) {
 		return json({ error: 'Invalid start date; expected YYYY-MM-DD' }, { status: 400 });
@@ -185,7 +172,10 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 		return json({ error: 'Invalid start or end dates for range sync.' }, { status: 400 });
 	}
 
-	const cookieAccessToken = cookies.get('access_token');
+	// Clean up any legacy unscoped Tesla token cookies
+	cookies.delete('access_token', { path: '/' });
+	cookies.delete('refresh_token', { path: '/' });
+
 	const audience = env.AUDIENCE || 'https://fleet-api.prd.na.vn.cloud.tesla.com';
 	const encoder = new TextEncoder();
 
@@ -207,12 +197,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 
 			try {
 				const db = getDb();
-				const accessToken = await resolveValidTeslaAccessToken(
-					db,
-					userId,
-					email,
-					cookieAccessToken
-				);
+				const accessToken = await resolveValidTeslaAccessToken(db, userId, email);
 
 				if (!accessToken) {
 					sendEvent('No valid Tesla access token found. Connect your Tesla account first.');
@@ -312,7 +297,8 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 
 				sendEvent(`FINISHED: Sync complete. Total 5-min records updated: ${totalCount}`);
 			} catch (err: unknown) {
-				sendEvent(`CRITICAL ERROR: ${err instanceof Error ? err.message : String(err)}`);
+				logError('tesla_sync_stream_failed', { userId }, err);
+				sendEvent('CRITICAL ERROR: Tesla sync failed. Please reconnect or try again.');
 			} finally {
 				if (!streamClosed) {
 					streamClosed = true;

@@ -1,11 +1,11 @@
 import { env } from 'cloudflare:workers';
 import { redirect } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
-import { trmnlDevicesTable } from '../../db/schema';
-import { verifySecretConstantTime } from '#lib/server/crypto.ts';
+import { trmnlDevicesTable, usersTable } from '../../db/schema';
+import { encryptSecret, verifySecretConstantTime } from '#lib/server/crypto.ts';
 import { getDb } from '#lib/server/db.ts';
 import { logError } from '#lib/server/log.ts';
-import { isHttpsOrigin, parseOriginList, resolveRequestOrigin } from '#lib/server/origin.ts';
+import { parseOriginList, resolveRequestOrigin } from '#lib/server/origin.ts';
 import { getOrCreateDefaultSite, upsertProviderConnection } from '#lib/server/sites.ts';
 import type { Token } from '../../models/Token';
 import type { PageServerLoad } from './$types';
@@ -27,6 +27,9 @@ export const load: PageServerLoad = async ({ cookies, fetch, url, request, local
 	const incomingState = url.searchParams.get('state');
 	const rawCookie = cookies.get('tesla_oauth_state');
 	cookies.delete('tesla_oauth_state', { path: '/' });
+	// Clear any legacy unscoped Tesla cookies from earlier sessions
+	cookies.delete('access_token', { path: '/' });
+	cookies.delete('refresh_token', { path: '/' });
 
 	let parsedCookie: TeslaOAuthCookieState | null = null;
 	if (rawCookie) {
@@ -39,15 +42,15 @@ export const load: PageServerLoad = async ({ cookies, fetch, url, request, local
 
 	const isValidState = await verifySecretConstantTime(incomingState, parsedCookie?.nonce);
 	if (!isValidState) {
-		return { code, error: 'Invalid or missing Tesla OAuth state. Please start again from /tesla.' };
+		return { error: 'Invalid or missing Tesla OAuth state. Please start again from /tesla.' };
 	}
 
 	if (oauthError) {
-		return { code, error: `Tesla OAuth error: ${oauthError}` };
+		return { error: 'Tesla authorization was declined or returned an error. Please try again.' };
 	}
 
 	if (!code) {
-		return { code: null, error: 'Missing Tesla authorization code' };
+		return { error: 'Missing Tesla authorization code. Please start again from /tesla.' };
 	}
 
 	const origin = resolveRequestOrigin(
@@ -83,26 +86,10 @@ export const load: PageServerLoad = async ({ cookies, fetch, url, request, local
 			status: res.status,
 			body: errText.slice(0, 500)
 		});
-		return { code, error: 'Failed to exchange Tesla authorization code' };
+		return { error: 'Failed to exchange Tesla authorization code. Please try again.' };
 	}
 
 	const item = (await res.json()) as Token;
-	const secure = isHttpsOrigin(origin);
-
-	cookies.set('access_token', item.access_token, {
-		path: '/',
-		httpOnly: true,
-		secure,
-		sameSite: 'lax'
-	});
-
-	cookies.set('refresh_token', item.refresh_token, {
-		path: '/',
-		httpOnly: true,
-		secure,
-		sameSite: 'lax'
-	});
-
 	const db = getDb();
 	const defaultSite = await getOrCreateDefaultSite(db, {
 		id: userId,
@@ -118,24 +105,44 @@ export const load: PageServerLoad = async ({ cookies, fetch, url, request, local
 		refreshToken: item.refresh_token
 	});
 
+	const [encryptedAccess, encryptedRefresh] = await Promise.all([
+		encryptSecret(item.access_token),
+		encryptSecret(item.refresh_token)
+	]);
+
+	await db
+		.insert(usersTable)
+		.values({
+			email,
+			access_token: encryptedAccess,
+			refresh_token: encryptedRefresh
+		})
+		.onConflictDoUpdate({
+			target: usersTable.email,
+			set: {
+				access_token: encryptedAccess,
+				refresh_token: encryptedRefresh
+			}
+		});
+
 	const trmnlUuid = parsedCookie?.trmnlUuid;
 	if (trmnlUuid) {
 		const updated = await db
 			.update(trmnlDevicesTable)
 			.set({
-				access_token: item.access_token,
-				refresh_token: item.refresh_token,
+				access_token: encryptedAccess,
+				refresh_token: encryptedRefresh,
 				updated_at: new Date().toISOString()
 			})
 			.where(and(eq(trmnlDevicesTable.uuid, trmnlUuid), eq(trmnlDevicesTable.user_id, userId)))
 			.returning({ uuid: trmnlDevicesTable.uuid });
 
 		if (updated.length === 0) {
-			return { code, error: 'Forbidden: TRMNL device not owned by current user' };
+			return { error: 'Forbidden: TRMNL device not owned by current user' };
 		}
 
 		throw redirect(303, `/trmnl/settings?uuid=${encodeURIComponent(trmnlUuid)}`);
 	}
 
-	throw redirect(303, '/tesla/me');
+	throw redirect(303, '/tesla/sites');
 };

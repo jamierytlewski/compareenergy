@@ -15,7 +15,9 @@ import {
 	shiftIsoDate
 } from '#lib/enphase.ts';
 import { getDb } from '#lib/server/db.ts';
+import { logError } from '#lib/server/log.ts';
 import { formatDateInTimeZone } from '#lib/server/timezone.ts';
+import { isValidIsoDate } from '#lib/server/validation.ts';
 import type { RequestHandler } from './$types';
 
 interface BackfillRequestBody {
@@ -134,15 +136,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 		const startDate = body?.startDate?.trim() ?? '';
 		const endDate = body?.endDate?.trim() ?? '';
-		if (
-			!ENPHASE_ISO_DATE_RE.test(startDate) ||
-			!ENPHASE_ISO_DATE_RE.test(endDate) ||
-			startDate > endDate
-		) {
+		if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate) || startDate > endDate) {
 			return json({ error: 'Invalid date range.' }, { status: 400 });
 		}
 
-		if (countInclusiveDays(startDate, endDate) > ENPHASE_MAX_DAYS_PER_CHUNK) {
+		const spanDays = countInclusiveDays(startDate, endDate);
+		if (!Number.isFinite(spanDays) || spanDays < 1 || spanDays > ENPHASE_MAX_DAYS_PER_CHUNK) {
 			return json({ error: `Chunk exceeds ${ENPHASE_MAX_DAYS_PER_CHUNK} days.` }, { status: 400 });
 		}
 
@@ -190,19 +189,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		});
 	} catch (err) {
 		if (err instanceof EnphaseApiError) {
+			logError('enphase_backfill_api_error', { status: err.status }, err);
 			const status = err.status === 429 ? 429 : err.status === 422 ? 422 : 502;
 			return json(
 				{
-					error: err.message,
+					error: `Enphase API error (${err.status}).`,
 					status: err.status,
 					retryAfterSeconds: err.retryAfterSeconds
 				},
 				{ status }
 			);
 		}
-		return json(
-			{ error: err instanceof Error ? err.message : 'Enphase backfill failed.' },
-			{ status: 500 }
-		);
+		logError('enphase_backfill_failed', undefined, err);
+		return json({ error: 'Enphase backfill failed.' }, { status: 500 });
 	}
 };

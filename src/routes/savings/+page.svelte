@@ -200,7 +200,7 @@
 	}
 
 	function handleSiteChange(siteId: string) {
-		goto(`/savings?site_id=${siteId}`);
+		goto(`/savings?site_id=${encodeURIComponent(siteId)}`);
 	}
 </script>
 

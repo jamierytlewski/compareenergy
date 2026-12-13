@@ -13,7 +13,7 @@
 	"scripts": {
 		"dev": "vp dev",
 		"build": "vp build && bun scripts/attach-cron.ts",
-		"preview": "bun run build && wrangler dev",
+		"preview": "bun run build && vp preview --port 8787",
 		"prepare": "vp config && svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --watch",
@@ -26,17 +26,16 @@
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
 		"db:studio": "drizzle-kit studio",
-		"d1:migrate": "wrangler d1 migrations apply compare_energy --remote",
-		"d1:migrate:local": "wrangler d1 migrations apply compare_energy --local",
-		"d1:list": "wrangler d1 migrations list compare_energy --remote",
-		"deploy": "wrangler d1 migrations apply compare_energy --remote && wrangler deploy",
-		"cf-typegen": "wrangler types src/worker-configuration.d.ts",
+		"d1:migrate": "cf d1 migrations apply 2c887aaf-0a01-4ad7-a429-1fdee9f9d948 --dir drizzle/migrations",
+		"d1:migrate:local": "cf d1 migrations apply 2c887aaf-0a01-4ad7-a429-1fdee9f9d948 --local --dir drizzle/migrations",
+		"d1:list": "cf d1 migrations list 2c887aaf-0a01-4ad7-a429-1fdee9f9d948 --dir drizzle/migrations",
+		"deploy": "bun run d1:migrate && cf deploy --prebuilt",
 		"migrate:supabase": "bun run scripts/migrate-supabase-to-d1.ts",
 		"tui": "bun run tui/index.ts"
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.66.0",
-		"@sveltejs/adapter-cloudflare": "^9.1.0",
+		"@sveltejs/adapter-cloudflare": "^10.0.0",
 		"@sveltejs/kit": "^3.5.2",
 		"@sveltejs/mcp": "^0.1.31",
 		"@sveltejs/vite-devtools-svelte": "^0.11.1",
@@ -45,14 +44,14 @@
 		"@typescript/native": "npm:typescript@^7.0.2",
 		"autoprefixer": "^10.7.1",
 		"better-sqlite3": "^13.2.0",
+		"cf": "^1.1.0",
 		"drizzle-kit": "^0.31.11",
 		"svelte": "^5.60.2",
 		"svelte-check": "^4.8.0",
 		"tailwindcss": "^4.3.5",
 		"typescript": "^6.0.3",
 		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
-		"vite-plus": "^1.10.0",
-		"wrangler": "^4.173.1"
+		"vite-plus": "^1.10.0"
 	},
 	"dependencies": {
 		"@google/genai": "^3.9.0",
@@ -75,7 +74,7 @@
 				"description": "Required shared secret protecting /api/cron/* sync endpoints (generate with `openssl rand -hex 32`)."
 			},
 			"ALLOWED_EMAILS": {
-				"description": "Recommended comma-separated list of authorized household email addresses allowed to sign in."
+				"description": "Required in production (fails closed when unset): comma-separated list of authorized household email addresses allowed to sign in."
 			},
 			"BETTER_AUTH_URL": {
 				"description": "Public origin of your deployed Worker (e.g. https://compareenergy.<subdomain>.workers.dev). Update after first deploy if needed."

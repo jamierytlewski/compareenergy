@@ -8,7 +8,7 @@ import {
 	sitesTable
 } from '../../../db/schema';
 import { getDb } from '#lib/server/db.ts';
-import { logWarn } from '#lib/server/log.ts';
+import { logError, logWarn } from '#lib/server/log.ts';
 import {
 	DEFAULT_HVAC_PROFILE,
 	exchangeEcobeePin,
@@ -43,7 +43,7 @@ export interface EcobeeDailySummary {
 
 const MAX_CSV_BYTES = 10 * 1024 * 1024;
 const MAX_CSV_ROWS = 50_000;
-const MAX_CUSTOM_BACKFILL_DAYS = 366;
+const MAX_SYNC_BACKFILL_DAYS = 31;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function parseValidIsoDateMs(value: string): number | null {
@@ -278,14 +278,14 @@ export const actions: Actions = {
 				pinData: {
 					ecobeePin: pin.ecobeePin,
 					code: pin.code,
-					expiresIn: pin.expires_in,
-					apiKeyProvided: userApiKey
+					expiresIn: pin.expires_in
 				},
 				message: `Enter PIN ${pin.ecobeePin} in the Ecobee portal (My Apps -> Add Application), then click Complete Authorization.`
 			};
 		} catch (err) {
+			logError('ecobee_request_pin_failed', { userId: locals.user.id }, err);
 			return fail(400, {
-				error: err instanceof Error ? err.message : 'Failed to request Ecobee PIN.'
+				error: 'Failed to request Ecobee PIN. Verify your Ecobee API key and try again.'
 			});
 		}
 	},
@@ -339,11 +339,10 @@ export const actions: Actions = {
 					: 'Ecobee connected!'
 			};
 		} catch (err) {
+			logError('ecobee_verify_pin_failed', { userId: locals.user.id }, err);
 			return fail(400, {
 				error:
-					err instanceof Error
-						? err.message
-						: 'Failed to exchange Ecobee PIN. Make sure you authorized the PIN in the Ecobee portal first.'
+					'Failed to exchange Ecobee PIN. Make sure you authorized the PIN in the Ecobee portal first.'
 			});
 		}
 	},
@@ -412,7 +411,7 @@ export const actions: Actions = {
 
 		let startDate = customStart;
 		if (daysParam !== 'custom') {
-			const days = Math.min(3650, Math.max(1, Number(daysParam) || 30));
+			const days = Math.min(MAX_SYNC_BACKFILL_DAYS, Math.max(1, Number(daysParam) || 30));
 			const d = new Date();
 			d.setUTCDate(d.getUTCDate() - days);
 			startDate = formatDateInTimeZone(d, site.timezone);
@@ -430,13 +429,11 @@ export const actions: Actions = {
 			});
 		}
 
-		if (daysParam === 'custom') {
-			const spanDays = Math.floor((endMs - startMs) / 86_400_000) + 1;
-			if (spanDays > MAX_CUSTOM_BACKFILL_DAYS) {
-				return fail(400, {
-					error: `Custom backfill range cannot exceed ${MAX_CUSTOM_BACKFILL_DAYS} days.`
-				});
-			}
+		const spanDays = Math.floor((endMs - startMs) / 86_400_000) + 1;
+		if (!Number.isFinite(spanDays) || spanDays < 1 || spanDays > MAX_SYNC_BACKFILL_DAYS) {
+			return fail(400, {
+				error: `Synchronous backfill range cannot exceed ${MAX_SYNC_BACKFILL_DAYS} days. Use chunked backfill for multi-month ranges.`
+			});
 		}
 
 		try {
@@ -459,8 +456,9 @@ export const actions: Actions = {
 				message: `Backfilled ${result.syncedCount} 5-min Ecobee interval(s) across ${result.chunksProcessed} <=31-day chunk(s) (${startDate} to ${endDate}).`
 			};
 		} catch (err) {
+			logError('ecobee_backfill_action_failed', { userId: locals.user.id }, err);
 			return fail(500, {
-				error: err instanceof Error ? err.message : 'Ecobee historical backfill failed.'
+				error: 'Ecobee historical backfill failed.'
 			});
 		}
 	},

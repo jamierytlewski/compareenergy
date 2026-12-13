@@ -9,7 +9,7 @@ The system will:
 1. Ingest utility electric bill PDFs (Consumers Energy).
 2. Automatically detect whether the bill is **Summer** (Time-of-Use Peak/Off-Peak) or **Non-Summer** (Winter base rates).
 3. Store bill metadata, line-item charges (rates, time windows, surcharges), and Self-Generated Outflow credits in Cloudflare D1.
-4. Correlate with 5-minute Tesla interval data from `tesla_energy_table` (site `2252367786074084`, ~72,600 rows since 2024-11-14) to compute:
+4. Correlate with 5-minute Tesla interval data from `tesla_energy_table` (site `<TESLA_SITE_ID>`) to compute:
    - Avoided-cost savings (clean energy used during peak & off-peak * base rates + volumetric surcharges).
    - Self-Generated Outflow generation credits ($0.085252 energy + $0.014560 PSCR).
    - Counterfactual bill (what you would have paid with zero solar/battery).
@@ -115,7 +115,7 @@ export const systemFinancialSettingsTable = sqliteTable('system_financial_settin
 
 1. **Schema & D1 Migrations**:
    - Update `src/db/schema.ts` with the tables above.
-   - Run `bun run db:generate` and `bun run d1:migrate:local` (and remote via wrangler).
+   - Run `bun run db:generate` and `bun run d1:migrate:local` (and remote via `bun run d1:migrate` / `cf`).
 
 2. **PDF Parser (`src/lib/billParser.ts`)**:
    - Extract raw text from uploaded PDF.

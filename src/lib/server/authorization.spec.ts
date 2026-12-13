@@ -26,6 +26,8 @@ vi.mock('./db', () => ({ getDb: () => mocks.db }));
 vi.mock('../jwt', () => ({ isJwtExpiringSoon: () => false, getJwtExpiry: () => 9999999999 }));
 vi.mock('../tesla', () => ({ getProducts: mocks.products, refreshTeslaToken: vi.fn() }));
 vi.mock('../enphase', () => ({
+	ENPHASE_ISO_DATE_RE: /^\d{4}-\d{2}-\d{2}$/,
+	ENPHASE_MAX_DAYS_PER_CHUNK: 365,
 	getEnphaseSystems: mocks.systems,
 	getValidEnphaseToken: async () => ({ accessToken: 'enphase-owner-token' }),
 	getEnphaseToken: async () => ({ id: 1, access_token: 'enphase-owner-token' })
@@ -33,6 +35,7 @@ vi.mock('../enphase', () => ({
 vi.mock('./trmnlJwt', () => ({ verifyTrmnlManagementJwt: mocks.managementJwt }));
 
 import { actions as teslaActions } from '../../routes/tesla/sites/+page.server';
+import { actions as teslaListActions } from '../../routes/tesla/list/+page.server';
 import { actions as enphaseActions } from '../../routes/enphase/+page.server';
 import { actions as utilityActions } from '../../routes/integrations/utilityapi/+page.server';
 import { actions as ecobeeActions } from '../../routes/integrations/ecobee/+page.server';
@@ -40,6 +43,7 @@ import {
 	actions as trmnlActions,
 	load as trmnlLoad
 } from '../../routes/trmnl/settings/+page.server';
+import { reconcileBillPeriodMeters } from '../savingsEngine';
 import { verifyBillOwnership } from './billSites';
 
 function event<Route extends RouteId>(form: FormData, email = 'owner@example.com', query = '') {
@@ -158,6 +162,11 @@ describe('cross-account authorization', () => {
 	it('rejects foreign Tesla sites before changing saved associations', async () => {
 		sqlite
 			.prepare(
+				"INSERT INTO provider_connections (id,user_id,site_id,provider,access_token,refresh_token,created_at,updated_at) VALUES ('pc_1','user_1','site_1','tesla','owner-token','owner-refresh','now','now')"
+			)
+			.run();
+		sqlite
+			.prepare(
 				"INSERT INTO user_energy_sites(user_email,site_id,site_name) VALUES ('owner@example.com','123','Original')"
 			)
 			.run();
@@ -175,7 +184,6 @@ describe('cross-account authorization', () => {
 		const form = new FormData();
 		form.append('energy_site_ids', '123');
 		const request = event(form);
-		vi.spyOn(request.cookies, 'get').mockReturnValue(undefined);
 		expect(await teslaActions.default(request)).toMatchObject({ success: false });
 		expect(mocks.products).not.toHaveBeenCalled();
 		expect(sqlite.prepare('SELECT COUNT(*) AS count FROM user_energy_sites').get()).toEqual({
@@ -184,6 +192,11 @@ describe('cross-account authorization', () => {
 	});
 
 	it('saves only provider-verified Tesla IDs and names', async () => {
+		sqlite
+			.prepare(
+				"INSERT INTO provider_connections (id,user_id,site_id,provider,access_token,refresh_token,created_at,updated_at) VALUES ('pc_1','user_1','site_1','tesla','owner-token','owner-refresh','now','now')"
+			)
+			.run();
 		const form = new FormData();
 		form.append('energy_site_ids', '123');
 		form.append('energy_site_ids', '123');
@@ -195,6 +208,56 @@ describe('cross-account authorization', () => {
 		expect(sqlite.prepare('SELECT site_id,site_name FROM user_energy_sites').all()).toEqual([
 			{ site_id: '123', site_name: 'Verified Home' }
 		]);
+	});
+
+	it('rejects unauthorized or path-traversal Tesla sites in POST /tesla/list and binds verified sites', async () => {
+		sqlite
+			.prepare(
+				"INSERT INTO trmnl_devices(uuid,user_id,user_email,access_token,refresh_token,created_at,updated_at) VALUES ('dev-1','user_1','owner@example.com','owner-token','owner-refresh','now','now')"
+			)
+			.run();
+
+		const traversalForm = new FormData();
+		traversalForm.set('uuid', 'dev-1');
+		traversalForm.set('energy_site_id', '../vehicles');
+		expect(await teslaListActions.default(event(traversalForm))).toMatchObject({ status: 400 });
+
+		const foreignForm = new FormData();
+		foreignForm.set('uuid', 'dev-1');
+		foreignForm.set('energy_site_id', '999999');
+		expect(await teslaListActions.default(event(foreignForm))).toMatchObject({ status: 403 });
+
+		const validForm = new FormData();
+		validForm.set('uuid', 'dev-1');
+		validForm.set('energy_site_id', '123');
+		await expect(teslaListActions.default(event(validForm))).rejects.toMatchObject({
+			status: 303,
+			location: '/trmnl/settings?uuid=dev-1'
+		});
+		expect(sqlite.prepare('SELECT energy_site_id,site_id FROM trmnl_devices').get()).toEqual({
+			energy_site_id: '123',
+			site_id: 'site_1'
+		});
+	});
+
+	it('ignores untrusted bill.meter_number during reconcileBillPeriodMeters', async () => {
+		sqlite
+			.prepare(
+				"INSERT INTO utilityapi_intervals(meter_uid,site_id,start,end,fwd_kwh,rev_kwh,net_kwh,created_at) VALUES ('victim-meter','site_2','2026-07-10T12:00:00Z','2026-07-10T13:00:00Z',42.5,0,42.5,'now')"
+			)
+			.run();
+		sqlite
+			.prepare(
+				"INSERT INTO utility_bills(id,site_id,user_email,start_date,end_date,season,meter_number,total_electric_billed,created_at) VALUES (1,'site_1','owner@example.com','2026-07-01','2026-07-31','Summer','victim-meter',100,'now')"
+			)
+			.run();
+		const [bill] = await mocks.db!.select().from(schema.utilityBillsTable);
+		const rec = await reconcileBillPeriodMeters(mocks.db!, bill, {
+			siteId: 'site_1',
+			utilityapiMeterUid: 'owner-meter'
+		});
+		expect(rec.utilityApi.intervalCount).toBe(0);
+		expect(rec.utilityApi.fwdKwh).toBe(0);
 	});
 
 	it('does not override an explicit bill owner with a caller site association', async () => {
@@ -325,13 +388,30 @@ describe('cross-account authorization', () => {
 		expect(sqlite.prepare('SELECT user_id FROM trmnl_devices').get()).toEqual({ user_id: null });
 	});
 
-	it('permits a verified TRMNL management claim and subsequent owner settings', async () => {
+	it('requires POST confirmation to claim a TRMNL device and never mutates on GET', async () => {
 		sqlite
 			.prepare(
 				"INSERT INTO trmnl_devices(uuid,created_at,updated_at) VALUES ('unlinked','now','now')"
 			)
 			.run();
-		await trmnlLoad(event(new FormData(), 'owner@example.com', '?uuid=unlinked&jwt=signed'));
+		const getRes = await trmnlLoad(
+			event(new FormData(), 'owner@example.com', '?uuid=unlinked&jwt=signed')
+		);
+		expect(getRes).toMatchObject({
+			device: null,
+			pendingClaim: { uuid: 'unlinked', jwt: 'signed' }
+		});
+		expect(sqlite.prepare('SELECT user_id FROM trmnl_devices').get()).toEqual({
+			user_id: null
+		});
+
+		const claimForm = new FormData();
+		claimForm.set('uuid', 'unlinked');
+		claimForm.set('jwt', 'signed');
+		await expect(trmnlActions.claim_device(event(claimForm))).rejects.toMatchObject({
+			status: 303,
+			location: '/trmnl/settings?uuid=unlinked'
+		});
 		expect(sqlite.prepare('SELECT user_id FROM trmnl_devices').get()).toEqual({
 			user_id: 'user_1'
 		});
@@ -354,9 +434,12 @@ describe('cross-account authorization', () => {
 				.run();
 			return { valid: true };
 		});
-		await expect(
-			trmnlLoad(event(new FormData(), 'owner@example.com', '?uuid=unlinked&jwt=signed'))
-		).rejects.toMatchObject({ status: 403 });
+		const claimForm = new FormData();
+		claimForm.set('uuid', 'unlinked');
+		claimForm.set('jwt', 'signed');
+		expect(await trmnlActions.claim_device(event(claimForm, 'owner@example.com'))).toMatchObject({
+			status: 403
+		});
 		expect(sqlite.prepare('SELECT user_id FROM trmnl_devices').get()).toEqual({
 			user_id: 'user_2'
 		});

@@ -1,6 +1,7 @@
 import { error as kitError, json } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { eq, or } from 'drizzle-orm';
 import { trmnlDevicesTable } from '../../../db/schema';
+import { hashTrmnlAccessToken } from '#lib/server/crypto.ts';
 import { getDb } from '#lib/server/db.ts';
 import type { RequestHandler } from './$types';
 
@@ -9,9 +10,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	if (!authHeader) {
 		throw kitError(401, 'Missing Authorization header');
 	}
-	const token = authHeader.startsWith('Bearer ')
-		? authHeader.slice(7).trim()
-		: authHeader.split(' ')[1]?.trim();
+	const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 	if (!token) {
 		throw kitError(401, 'Invalid Authorization header format');
 	}
@@ -32,11 +31,17 @@ export const POST: RequestHandler = async ({ request }) => {
 		throw kitError(400, 'Missing user UUID in payload');
 	}
 
+	const hashedToken = await hashTrmnlAccessToken(token);
 	const db = getDb();
 	const existingRows = await db
 		.select({ id: trmnlDevicesTable.id, uuid: trmnlDevicesTable.uuid })
 		.from(trmnlDevicesTable)
-		.where(eq(trmnlDevicesTable.trmnl_access_token, token))
+		.where(
+			or(
+				eq(trmnlDevicesTable.trmnl_access_token, hashedToken),
+				eq(trmnlDevicesTable.trmnl_access_token, token)
+			)
+		)
 		.limit(1);
 
 	const existing = existingRows[0];

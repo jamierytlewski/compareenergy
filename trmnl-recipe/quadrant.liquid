@@ -16,7 +16,7 @@
     <div class="divider--h"></div>
     <div class="flex flex--row flex--stretch-y gap--small w--full" style="flex: 1">
       <div class="flex flex--col flex--left flex--between" style="flex: 1">
-        <span class="label label--small">{{ range | upcase }} ENP</span>
+        <span class="label label--small">{{ range | upcase | escape }} ENP</span>
         <span class="value value--small value--tnums">{{ solar_compare.range_enphase_kwh | round: 1 }} kWh</span>
       </div>
       <div class="divider--v" style="align-self: stretch"></div>
@@ -48,7 +48,7 @@
       <div class="divider--v" style="align-self: stretch"></div>
       <div class="flex flex--col flex--left flex--between" style="flex: 1">
         <span class="label label--small">BREAK-EVEN</span>
-        <span class="value value--xsmall value--tnums">{{ savings.estimated_break_even_date }}</span>
+        <span class="value value--xsmall value--tnums">{{ savings.estimated_break_even_date | escape }}</span>
       </div>
     </div>
   {% else %}

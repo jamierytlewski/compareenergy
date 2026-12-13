@@ -43,8 +43,7 @@ export const DELETE: RequestHandler = async ({ params, locals }) => {
 		return json({ success: true });
 	} catch (err: unknown) {
 		logError('bill_delete_failed', { billId: params.id ?? null }, err);
-		const message = err instanceof Error ? err.message : 'Failed to delete bill';
-		return json({ error: message }, { status: 500 });
+		return json({ error: 'Failed to delete bill' }, { status: 500 });
 	}
 };
 
@@ -81,7 +80,6 @@ export const POST: RequestHandler = async ({ params, locals }) => {
 		return json({ success: true, savings });
 	} catch (err: unknown) {
 		logError('bill_recalculate_failed', { billId: params.id ?? null }, err);
-		const message = err instanceof Error ? err.message : 'Failed to recalculate bill';
-		return json({ error: message }, { status: 500 });
+		return json({ error: 'Failed to recalculate bill' }, { status: 500 });
 	}
 };

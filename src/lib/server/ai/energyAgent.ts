@@ -32,8 +32,31 @@ import {
 	type UnifiedDailyComparison
 } from '../comparisonEngine';
 import type { AppDb } from '../db';
+import { logError } from '../log';
 import { getOrCreateDefaultSite, type EnergyProvider } from '../sites';
 import { formatDateInTimeZone, toSiteLocalDate } from '../timezone';
+
+const MAX_TOOL_SPAN_DAYS = 366;
+const MAX_GEMINI_UNIQUE_TOOL_EXECUTIONS = 6;
+const MAX_TOOL_RESULT_CHARS = 24_000;
+
+function clampDateSpan(
+	startDate: string | undefined,
+	endDate: string | undefined,
+	fallbackEndDate: string,
+	defaultDays = 29
+): { startDate: string; endDate: string } {
+	const resolvedEnd = endDate ?? fallbackEndDate;
+	let resolvedStart = startDate ?? shiftDateDays(resolvedEnd, -defaultDays);
+	if (resolvedStart > resolvedEnd) {
+		resolvedStart = resolvedEnd;
+	}
+	const minAllowedStart = shiftDateDays(resolvedEnd, -(MAX_TOOL_SPAN_DAYS - 1));
+	if (resolvedStart < minAllowedStart) {
+		resolvedStart = minAllowedStart;
+	}
+	return { startDate: resolvedStart, endDate: resolvedEnd };
+}
 
 export type EnergyAgentProvider = 'gemini' | 'workers_ai';
 
@@ -578,15 +601,24 @@ export async function runCompareEnergySources(
 	args: Record<string, unknown>,
 	now: Date = new Date()
 ) {
-	const validRanges = new Set<ComparisonRange>(['7d', '30d', '90d', 'year', 'all', 'custom']);
-	const startDate = sanitizeDateArg(args.startDate);
-	const endDate = sanitizeDateArg(args.endDate);
+	const timeZone = site.timezone || 'America/Detroit';
+	const todayStr = formatDateInTimeZone(now, timeZone);
+	const validRanges = new Set<ComparisonRange>(['7d', '30d', '90d', 'year', 'custom']);
+	const rawStartDate = sanitizeDateArg(args.startDate);
+	const rawEndDate = sanitizeDateArg(args.endDate);
 	let range: ComparisonRange =
 		typeof args.range === 'string' && validRanges.has(args.range as ComparisonRange)
 			? (args.range as ComparisonRange)
-			: '30d';
-	if (startDate && range !== 'custom') {
+			: args.range === 'all'
+				? 'year'
+				: '30d';
+	let startDate = rawStartDate;
+	let endDate = rawEndDate;
+	if (startDate || range === 'custom') {
 		range = 'custom';
+		const clamped = clampDateSpan(startDate, endDate, todayStr, 29);
+		startDate = clamped.startDate;
+		endDate = clamped.endDate;
 	}
 
 	const comparison: UnifiedComparisonResult = await getUnifiedComparison(db, {
@@ -655,8 +687,12 @@ export async function runGetHvacInsights(
 ): Promise<HvacInsightsData> {
 	const timeZone = site.timezone || 'America/Detroit';
 	const todayStr = formatDateInTimeZone(now, timeZone);
-	const startDate = sanitizeDateArg(args.startDate) ?? shiftDateDays(todayStr, -29);
-	const endDate = sanitizeDateArg(args.endDate) ?? todayStr;
+	const { startDate, endDate } = clampDateSpan(
+		sanitizeDateArg(args.startDate),
+		sanitizeDateArg(args.endDate),
+		todayStr,
+		29
+	);
 
 	const sqlStart = `${shiftDateDays(startDate, -1)}T00:00:00`;
 	const sqlEnd = `${shiftDateDays(endDate, 1)}T23:59:59Z`;
@@ -881,8 +917,11 @@ export async function runFindTopEnergyDays(
 		typeof args.metric === 'string' && validMetrics.has(args.metric as TopEnergyMetric)
 			? (args.metric as TopEnergyMetric)
 			: 'solar_produced';
-	const startDate = sanitizeDateArg(args.startDate);
-	const endDate = sanitizeDateArg(args.endDate);
+	const timeZone = site.timezone || 'America/Detroit';
+	const todayStr = formatDateInTimeZone(now, timeZone);
+	const rawStartDate = sanitizeDateArg(args.startDate);
+	const rawEndDate = sanitizeDateArg(args.endDate);
+	const clampedRange = rawStartDate ? clampDateSpan(rawStartDate, rawEndDate, todayStr, 365) : null;
 	const limit = clampNumber(args.limit, 1, 25, 5);
 	const rawMinKwh = args.minKwh;
 	const minKwh =
@@ -894,9 +933,9 @@ export async function runFindTopEnergyDays(
 
 	const comparison = await getUnifiedComparison(db, {
 		site,
-		range: startDate ? 'custom' : 'all',
-		startDate,
-		endDate,
+		range: clampedRange ? 'custom' : 'year',
+		startDate: clampedRange?.startDate,
+		endDate: clampedRange?.endDate,
 		now
 	});
 
@@ -1137,6 +1176,7 @@ async function runGeminiAgent(
 	const ai = new GoogleGenAI({ apiKey: geminiApiKey });
 	const systemInstruction = buildAgentSystemPrompt(toolContext.site);
 	const toolsUsed = new Set<string>();
+	const cachedResults = new Map<string, unknown>();
 
 	const contents: Content[] = history.slice(-8).map((msg) => ({
 		role: msg.role === 'assistant' ? 'model' : 'user',
@@ -1154,7 +1194,8 @@ async function runGeminiAgent(
 			config: {
 				systemInstruction,
 				tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-				temperature: 0.2
+				temperature: 0.2,
+				maxOutputTokens: 1536
 			}
 		});
 
@@ -1190,13 +1231,37 @@ async function runGeminiAgent(
 						error: `Unknown tool: ${toolName}`
 					});
 				}
+				const args = (fc.args ?? {}) as Record<string, unknown>;
+				const cacheKey = `${toolName}:${JSON.stringify(args)}`;
 				toolsUsed.add(toolName);
-				try {
-					const result = await executeEnergyTool(toolName, fc.args ?? {}, toolContext);
-					return createPartFromFunctionResponse(callId, toolName, { result });
-				} catch (err: unknown) {
+
+				if (cachedResults.has(cacheKey)) {
 					return createPartFromFunctionResponse(callId, toolName, {
-						error: err instanceof Error ? err.message : 'Tool execution failed'
+						result: cachedResults.get(cacheKey)
+					});
+				}
+				if (cachedResults.size >= MAX_GEMINI_UNIQUE_TOOL_EXECUTIONS) {
+					return createPartFromFunctionResponse(callId, toolName, {
+						error: 'Tool call budget reached for this question.'
+					});
+				}
+
+				try {
+					const rawResult = await executeEnergyTool(toolName, args, toolContext);
+					const serialized = JSON.stringify(rawResult);
+					const boundedResult =
+						serialized.length > MAX_TOOL_RESULT_CHARS
+							? {
+									truncated: true,
+									preview: serialized.slice(0, MAX_TOOL_RESULT_CHARS)
+								}
+							: rawResult;
+					cachedResults.set(cacheKey, boundedResult);
+					return createPartFromFunctionResponse(callId, toolName, { result: boundedResult });
+				} catch (err: unknown) {
+					logError('energy_agent_tool_failed', { toolName }, err);
+					return createPartFromFunctionResponse(callId, toolName, {
+						error: 'Tool execution failed'
 					});
 				}
 			})
@@ -1222,7 +1287,8 @@ async function runGeminiAgent(
 		contents,
 		config: {
 			systemInstruction,
-			temperature: 0.2
+			temperature: 0.2,
+			maxOutputTokens: 1536
 		}
 	});
 
@@ -1292,8 +1358,9 @@ Return ONLY valid JSON: {"tools":[{"name":"...","args":{...}}]}`;
 			try {
 				toolResults[item.key] = await executeEnergyTool(item.name, item.args, toolContext);
 			} catch (err: unknown) {
+				logError('energy_agent_workers_tool_failed', { toolName: item.name }, err);
 				toolResults[item.key] = {
-					error: err instanceof Error ? err.message : 'Tool execution failed'
+					error: 'Tool execution failed'
 				};
 			}
 		})
@@ -1376,7 +1443,10 @@ export async function askEnergyAgent(
 		try {
 			return await runGeminiAgent(geminiApiKey, trimmedQuestion, sanitizedHistory, toolContext);
 		} catch (geminiError: unknown) {
-			if (!options.aiBinding) throw geminiError;
+			if (!options.aiBinding) {
+				logError('energy_agent_gemini_failed', undefined, geminiError);
+				throw new Error('AI Energy Agent failed to answer the question.');
+			}
 			try {
 				return await runWorkersAiAgent(
 					options.aiBinding,
@@ -1385,13 +1455,9 @@ export async function askEnergyAgent(
 					toolContext
 				);
 			} catch (workersError: unknown) {
-				const primaryMessage =
-					geminiError instanceof Error ? geminiError.message : 'Unknown Gemini error';
-				const fallbackMessage =
-					workersError instanceof Error ? workersError.message : 'Unknown Workers AI error';
-				throw new Error(
-					`Gemini failed (${primaryMessage}); Workers AI failed (${fallbackMessage}).`
-				);
+				logError('energy_agent_gemini_primary_failed', undefined, geminiError);
+				logError('energy_agent_workers_fallback_failed', undefined, workersError);
+				throw new Error('AI Energy Agent failed across both Gemini and Workers AI.');
 			}
 		}
 	}

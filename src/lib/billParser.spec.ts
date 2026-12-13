@@ -354,4 +354,12 @@ Total Electric $1.97-`;
 		expect(parsed.generated_usage_kwh).toBe(25);
 		expect(parsed.total_electric_billed).toBe(-1.97);
 	});
+
+	it('bounds SEASON_BILLED_REGEX against polynomial ReDoS on repeated season keywords', () => {
+		const adversarialText = `${'Summer '.repeat(50000)}\nTotal Electric $10.00`;
+		const start = performance.now();
+		parseConsumersEnergyBill(adversarialText);
+		const elapsedMs = performance.now() - start;
+		expect(elapsedMs).toBeLessThan(200);
+	});
 });

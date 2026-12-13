@@ -58,7 +58,6 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 		});
 	} catch (err: unknown) {
 		logError('tui_dashboard_error', { range, siteId }, err);
-		const message = err instanceof Error ? err.message : 'Failed to load dashboard data';
-		return json({ error: message }, { status: 500 });
+		return json({ error: 'Failed to load dashboard data' }, { status: 500 });
 	}
 };

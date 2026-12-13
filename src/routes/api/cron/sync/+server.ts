@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { json, type RequestHandler } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { upsertEnergyData } from '../../../../db/energy';
 import {
 	enphaseTokensTable,
@@ -13,10 +13,11 @@ import {
 } from '../../../../db/schema';
 import { syncEnphaseHourly, syncEnphaseIntervals } from '#lib/enphase.ts';
 import { getJwtExpiry } from '#lib/jwt.ts';
-import { verifySecretConstantTime } from '#lib/server/crypto.ts';
-import { getDb } from '#lib/server/db.ts';
+import { decryptSecret, verifySecretConstantTime } from '#lib/server/crypto.ts';
+import { getDb, type AppDb } from '#lib/server/db.ts';
 import { fetchEcobeeRuntimeRange } from '#lib/server/ecobee.ts';
 import { formatDateInTimeZone } from '#lib/server/timezone.ts';
+import { isValidTeslaSiteId } from '#lib/server/validation.ts';
 import {
 	resolveUtilityApiToken,
 	syncUtilityApiMeterIncremental,
@@ -38,6 +39,27 @@ interface SyncSummary {
 	utilityapiErrors: number;
 	ecobeeSynced: number;
 	ecobeeErrors: number;
+}
+
+async function resolveTeslaSiteTimezone(
+	db: AppDb,
+	teslaSiteId: string,
+	siteRecordId?: string | null
+): Promise<string> {
+	if (siteRecordId) {
+		const byId = await db
+			.select({ timezone: sitesTable.timezone })
+			.from(sitesTable)
+			.where(eq(sitesTable.id, siteRecordId))
+			.limit(1);
+		if (byId[0]?.timezone) return byId[0].timezone;
+	}
+	const byTeslaId = await db
+		.select({ timezone: sitesTable.timezone })
+		.from(sitesTable)
+		.where(eq(sitesTable.tesla_site_id, teslaSiteId))
+		.limit(1);
+	return byTeslaId[0]?.timezone || 'America/Detroit';
 }
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -81,19 +103,27 @@ export const POST: RequestHandler = async ({ request }) => {
 			.where(eq(providerConnectionsTable.provider, 'tesla'));
 
 		for (const conn of teslaConnections) {
-			if (!conn.external_account_id || syncedSiteIds.has(conn.external_account_id)) continue;
+			if (
+				!conn.external_account_id ||
+				!isValidTeslaSiteId(conn.external_account_id) ||
+				syncedSiteIds.has(conn.external_account_id)
+			) {
+				continue;
+			}
 			try {
-				let accessToken = conn.access_token;
+				let accessToken = (await decryptSecret(conn.access_token)) ?? '';
+				const refreshToken = await decryptSecret(conn.refresh_token);
 				const expiry = getJwtExpiry(accessToken);
 				const isExpired = expiry ? Date.now() > expiry - 5 * 60 * 1000 : true;
 
-				if (isExpired && conn.refresh_token) {
-					const refreshed = await refreshTeslaToken(conn.refresh_token);
+				if (isExpired && refreshToken) {
+					const refreshed = await refreshTeslaToken(refreshToken, { userId: conn.user_id });
 					accessToken = refreshed.access_token;
 				}
 
+				const timeZone = await resolveTeslaSiteTimezone(db, conn.external_account_id, conn.site_id);
 				const res = await fetch(
-					`${audience}/api/1/energy_sites/${conn.external_account_id}/calendar_history?kind=energy&period=day&time_zone=America/Detroit`,
+					`${audience}/api/1/energy_sites/${encodeURIComponent(conn.external_account_id)}/calendar_history?kind=energy&period=day&time_zone=${encodeURIComponent(timeZone)}`,
 					{
 						headers: { Authorization: `Bearer ${accessToken}` },
 						signal: AbortSignal.timeout(10_000)
@@ -146,18 +176,19 @@ export const POST: RequestHandler = async ({ request }) => {
 
 			if (sites.length === 0) continue;
 
-			let accessToken = legacyUser.access_token;
+			let accessToken = (await decryptSecret(legacyUser.access_token)) ?? '';
+			const refreshToken = await decryptSecret(legacyUser.refresh_token);
 			const expiry = getJwtExpiry(accessToken);
-			if ((!expiry || Date.now() > expiry - 5 * 60 * 1000) && legacyUser.refresh_token) {
+			if ((!expiry || Date.now() > expiry - 5 * 60 * 1000) && refreshToken) {
 				try {
-					const refreshed = await refreshTeslaToken(legacyUser.refresh_token);
+					const refreshed = await refreshTeslaToken(refreshToken, { email: legacyUser.email });
 					accessToken = refreshed.access_token;
 				} catch (err) {
 					summary.teslaErrors++;
 					console.error(
 						JSON.stringify({
 							event: 'cron_tesla_legacy_refresh_error',
-							email: legacyUser.email,
+							siteCount: sites.length,
 							error: err instanceof Error ? err.message : String(err)
 						})
 					);
@@ -166,10 +197,11 @@ export const POST: RequestHandler = async ({ request }) => {
 			}
 
 			for (const site of sites) {
-				if (syncedSiteIds.has(site.site_id)) continue;
+				if (!isValidTeslaSiteId(site.site_id) || syncedSiteIds.has(site.site_id)) continue;
 				try {
+					const timeZone = await resolveTeslaSiteTimezone(db, site.site_id);
 					const res = await fetch(
-						`${audience}/api/1/energy_sites/${site.site_id}/calendar_history?kind=energy&period=day&time_zone=America/Detroit`,
+						`${audience}/api/1/energy_sites/${encodeURIComponent(site.site_id)}/calendar_history?kind=energy&period=day&time_zone=${encodeURIComponent(timeZone)}`,
 						{
 							headers: { Authorization: `Bearer ${accessToken}` },
 							signal: AbortSignal.timeout(10_000)
@@ -195,20 +227,27 @@ export const POST: RequestHandler = async ({ request }) => {
 		for (const device of trmnlDevices) {
 			if (
 				!device.energy_site_id ||
+				!isValidTeslaSiteId(device.energy_site_id) ||
 				!device.access_token ||
 				syncedSiteIds.has(device.energy_site_id)
 			) {
 				continue;
 			}
 			try {
-				let accessToken = device.access_token;
+				let accessToken = (await decryptSecret(device.access_token)) ?? '';
+				const refreshToken = await decryptSecret(device.refresh_token);
 				const expiry = getJwtExpiry(accessToken);
-				if ((!expiry || Date.now() > expiry - 5 * 60 * 1000) && device.refresh_token) {
-					const refreshed = await refreshTeslaToken(device.refresh_token, device.uuid ?? undefined);
+				if ((!expiry || Date.now() > expiry - 5 * 60 * 1000) && refreshToken) {
+					const refreshed = await refreshTeslaToken(refreshToken, {
+						uuid: device.uuid ?? undefined,
+						userId: device.user_id ?? undefined,
+						email: device.user_email ?? undefined
+					});
 					accessToken = refreshed.access_token;
 				}
+				const timeZone = await resolveTeslaSiteTimezone(db, device.energy_site_id, device.site_id);
 				const res = await fetch(
-					`${audience}/api/1/energy_sites/${device.energy_site_id}/calendar_history?kind=energy&period=day&time_zone=America/Detroit`,
+					`${audience}/api/1/energy_sites/${encodeURIComponent(device.energy_site_id)}/calendar_history?kind=energy&period=day&time_zone=${encodeURIComponent(timeZone)}`,
 					{
 						headers: { Authorization: `Bearer ${accessToken}` },
 						signal: AbortSignal.timeout(10_000)
@@ -301,15 +340,16 @@ export const POST: RequestHandler = async ({ request }) => {
 		for (const conn of utilityConnections) {
 			const meterUid = conn.external_account_id;
 			if (!meterUid || syncedMeters.has(meterUid)) continue;
+			const decryptedConnToken = await decryptSecret(conn.access_token);
 			const owner =
-				conn.access_token === UTILITYAPI_ENV_TOKEN_SENTINEL
+				decryptedConnToken === UTILITYAPI_ENV_TOKEN_SENTINEL
 					? await db
 							.select({ email: user.email })
 							.from(user)
 							.where(eq(user.id, conn.user_id))
 							.limit(1)
 					: [];
-			const token = resolveUtilityApiToken(conn.access_token, owner[0]?.email);
+			const token = resolveUtilityApiToken(decryptedConnToken, owner[0]?.email);
 			if (!token) {
 				summary.utilityapiErrors++;
 				console.warn(
@@ -373,7 +413,7 @@ export const POST: RequestHandler = async ({ request }) => {
 					const siteRows = await db
 						.select({ timezone: sitesTable.timezone })
 						.from(sitesTable)
-						.where(eq(sitesTable.id, conn.site_id))
+						.where(and(eq(sitesTable.id, conn.site_id), eq(sitesTable.user_id, conn.user_id)))
 						.limit(1);
 					if (siteRows[0]?.timezone) {
 						timeZone = siteRows[0].timezone;

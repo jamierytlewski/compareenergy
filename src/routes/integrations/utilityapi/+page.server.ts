@@ -3,12 +3,14 @@ import { fail } from '@sveltejs/kit';
 import { and, desc, eq, gte, isNull, or, sql } from 'drizzle-orm';
 import { providerConnectionsTable, sitesTable, utilityapiIntervalsTable } from '../../../db/schema';
 import { getDb } from '#lib/server/db.ts';
+import { logError } from '#lib/server/log.ts';
 import {
 	getOrCreateDefaultSite,
 	getUserProviderConnection,
 	upsertProviderConnection
 } from '#lib/server/sites.ts';
 import { formatDateInTimeZone, toSiteLocalDate } from '#lib/server/timezone.ts';
+import { isValidIsoDate } from '#lib/server/validation.ts';
 import {
 	fetchAndSyncUtilityApiIntervals,
 	fetchUtilityApiMeters,
@@ -208,11 +210,9 @@ export const actions: Actions = {
 				meterUid = discoveredMeters[0].uid;
 			}
 		} catch (err) {
+			logError('utilityapi_save_config_failed', { userId: locals.user.id }, err);
 			return fail(400, {
-				error:
-					err instanceof Error
-						? err.message
-						: 'Unable to query meters from UtilityAPI with the provided token.'
+				error: 'Unable to query meters from UtilityAPI with the provided token.'
 			});
 		}
 
@@ -309,8 +309,9 @@ export const actions: Actions = {
 				message: `Discovered ${meters.length} UtilityAPI meter(s).`
 			};
 		} catch (err) {
+			logError('utilityapi_discover_meters_failed', { userId: locals.user.id }, err);
 			return fail(400, {
-				error: err instanceof Error ? err.message : 'Failed to fetch UtilityAPI meters.'
+				error: 'Failed to fetch UtilityAPI meters.'
 			});
 		}
 	},
@@ -350,8 +351,15 @@ export const actions: Actions = {
 			startDate = formatDateInTimeZone(d, site.timezone);
 		}
 
-		if (!startDate) {
-			return fail(400, { error: 'Select a valid start date for custom backfill.' });
+		if (
+			!startDate ||
+			!isValidIsoDate(startDate) ||
+			!isValidIsoDate(endDate) ||
+			startDate > endDate
+		) {
+			return fail(400, {
+				error: 'Provide valid YYYY-MM-DD start and end dates with start date on or before end date.'
+			});
 		}
 
 		try {
@@ -380,8 +388,9 @@ export const actions: Actions = {
 				message: `Synced ${result.syncedCount} UtilityAPI interval(s) across ${result.pagesFetched} page(s) (${startDate} to ${endDate}).`
 			};
 		} catch (err) {
+			logError('utilityapi_backfill_failed', { userId: locals.user.id }, err);
 			return fail(500, {
-				error: err instanceof Error ? err.message : 'UtilityAPI backfill failed.'
+				error: 'UtilityAPI backfill failed.'
 			});
 		}
 	},

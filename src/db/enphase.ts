@@ -8,6 +8,7 @@ import {
 } from './schema';
 import { sql, eq, and, gte, lte, desc } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.ts';
 
 export async function saveEnphaseProductionIntervals(
 	db: DrizzleD1Database<any>,
@@ -80,7 +81,19 @@ export async function getEnphaseToken(
 		.orderBy(desc(enphaseTokensTable.updated_at))
 		.limit(1);
 
-	return result.length > 0 ? result[0] : null;
+	const row = result[0];
+	if (!row) return null;
+
+	const [accessToken, refreshToken] = await Promise.all([
+		decryptSecret(row.access_token),
+		decryptSecret(row.refresh_token)
+	]);
+
+	return {
+		...row,
+		access_token: accessToken ?? '',
+		refresh_token: refreshToken ?? ''
+	};
 }
 
 export async function saveEnphaseToken(
@@ -97,12 +110,18 @@ export async function saveEnphaseToken(
 ): Promise<EnphaseToken> {
 	const now = new Date().toISOString();
 	const existing = await getEnphaseToken(db, tokenData.user_email);
+	const [encryptedAccess, encryptedRefresh] = await Promise.all([
+		encryptSecret(tokenData.access_token),
+		encryptSecret(tokenData.refresh_token)
+	]);
 
 	if (existing) {
 		await db
 			.update(enphaseTokensTable)
 			.set({
 				...tokenData,
+				access_token: encryptedAccess,
+				refresh_token: encryptedRefresh,
 				system_id: tokenData.system_id ?? existing.system_id,
 				system_name: tokenData.system_name ?? existing.system_name,
 				updated_at: now
@@ -114,7 +133,11 @@ export async function saveEnphaseToken(
 			.from(enphaseTokensTable)
 			.where(eq(enphaseTokensTable.id, existing.id))
 			.limit(1);
-		return updated[0];
+		return {
+			...updated[0],
+			access_token: tokenData.access_token,
+			refresh_token: tokenData.refresh_token
+		};
 	} else {
 		const inserted = await db
 			.insert(enphaseTokensTable)
@@ -122,15 +145,19 @@ export async function saveEnphaseToken(
 				user_email: tokenData.user_email ?? null,
 				system_id: tokenData.system_id ?? null,
 				system_name: tokenData.system_name ?? null,
-				access_token: tokenData.access_token,
-				refresh_token: tokenData.refresh_token,
+				access_token: encryptedAccess,
+				refresh_token: encryptedRefresh,
 				expires_at: tokenData.expires_at ?? null,
 				last_sync_at: tokenData.last_sync_at ?? null,
 				created_at: now,
 				updated_at: now
 			})
 			.returning();
-		return inserted[0];
+		return {
+			...inserted[0],
+			access_token: tokenData.access_token,
+			refresh_token: tokenData.refresh_token
+		};
 	}
 }
 
@@ -138,7 +165,8 @@ export async function updateEnphaseSystem(
 	db: DrizzleD1Database<any>,
 	tokenId: number,
 	systemId: string,
-	systemName?: string | null
+	systemName?: string | null,
+	userEmail?: string | null
 ): Promise<void> {
 	const updates: {
 		system_id: string;
@@ -152,7 +180,11 @@ export async function updateEnphaseSystem(
 		updates.system_name = systemName;
 	}
 
-	await db.update(enphaseTokensTable).set(updates).where(eq(enphaseTokensTable.id, tokenId));
+	const condition = userEmail
+		? and(eq(enphaseTokensTable.id, tokenId), eq(enphaseTokensTable.user_email, userEmail))
+		: eq(enphaseTokensTable.id, tokenId);
+
+	await db.update(enphaseTokensTable).set(updates).where(condition);
 }
 
 export async function upsertEnphaseDailyProduction(
@@ -277,6 +309,12 @@ export async function getEnphaseDailyEnergy(
 			.where(
 				and(eq(enphaseEnergyTable.system_id, systemId), gte(enphaseEnergyTable.date, startDate))
 			)
+			.orderBy(desc(enphaseEnergyTable.date));
+	} else if (endDate) {
+		query = db
+			.select()
+			.from(enphaseEnergyTable)
+			.where(and(eq(enphaseEnergyTable.system_id, systemId), lte(enphaseEnergyTable.date, endDate)))
 			.orderBy(desc(enphaseEnergyTable.date));
 	}
 

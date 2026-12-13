@@ -4,11 +4,22 @@ function formatErrorValue(err: unknown): string {
 	if (err instanceof Error) return err.message;
 	if (typeof err === 'string') return err;
 	if (typeof err === 'object' && err !== null) {
-		try {
-			return JSON.stringify(err);
-		} catch {
-			return '[unserializable object]';
+		const record = err as Record<string, unknown>;
+		const safeParts: Record<string, unknown> = {};
+		if (typeof record.name === 'string') safeParts.name = record.name;
+		if (typeof record.message === 'string') safeParts.message = record.message;
+		if (typeof record.status === 'number') safeParts.status = record.status;
+		if (typeof record.code === 'string' || typeof record.code === 'number') {
+			safeParts.code = record.code;
 		}
+		if (Object.keys(safeParts).length > 0) {
+			try {
+				return JSON.stringify(safeParts);
+			} catch {
+				return '[unserializable error]';
+			}
+		}
+		return '[object]';
 	}
 	return String(err);
 }
@@ -24,7 +35,14 @@ function formatLogEntry(event: string, data?: LogFields, err?: unknown): string 
 			entry.errorName = err.name;
 		}
 	}
-	return JSON.stringify(entry);
+	try {
+		return JSON.stringify(entry);
+	} catch {
+		return JSON.stringify({
+			event,
+			error: err !== undefined ? formatErrorValue(err) : 'unserializable_log_entry'
+		});
+	}
 }
 
 /**

@@ -264,6 +264,8 @@ export const apiTokensTable = sqliteTable(
 			.references(() => user.id, { onDelete: 'cascade' }),
 		name: text().notNull(),
 		token_hash: text().notNull().unique(),
+		scopes: text(),
+		expires_at: text(),
 		last_used_at: text(),
 		created_at: text()
 			.notNull()

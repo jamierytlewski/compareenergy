@@ -9,70 +9,71 @@ describe('resolveRequestOrigin', () => {
 	});
 
 	it('upgrades http to https when X-Forwarded-Proto is https', () => {
-		const url = new URL('http://local.rytlew.ski/api/auth/sign-in/social');
+		const url = new URL('http://local.example.com/api/auth/sign-in/social');
 		const req = new Request(url, {
 			headers: { 'x-forwarded-proto': 'https' }
 		});
-		expect(resolveRequestOrigin(url, req)).toBe('https://local.rytlew.ski');
+		expect(resolveRequestOrigin(url, req)).toBe('https://local.example.com');
 	});
 
 	it('drops internal dev port when X-Forwarded-Proto is https and X-Forwarded-Port is 443', () => {
-		const url = new URL('http://local.rytlew.ski:5173/api/auth/sign-in/social');
+		const url = new URL('http://local.example.com:5173/api/auth/sign-in/social');
 		const req = new Request(url, {
 			headers: {
 				'x-forwarded-proto': 'https',
 				'x-forwarded-port': '443'
 			}
 		});
-		expect(resolveRequestOrigin(url, req)).toBe('https://local.rytlew.ski');
+		expect(resolveRequestOrigin(url, req)).toBe('https://local.example.com');
 	});
 
 	it('preserves custom public port from X-Forwarded-Port', () => {
-		const url = new URL('http://local.rytlew.ski/api/auth/sign-in/social');
+		const url = new URL('http://local.example.com/api/auth/sign-in/social');
 		const req = new Request(url, {
 			headers: {
 				'x-forwarded-proto': 'https',
 				'x-forwarded-port': '8443'
 			}
 		});
-		expect(resolveRequestOrigin(url, req)).toBe('https://local.rytlew.ski:8443');
+		expect(resolveRequestOrigin(url, req)).toBe('https://local.example.com:8443');
 	});
 
-	it('upgrades scheme from same-host Origin header when X-Forwarded-Proto is omitted', () => {
-		const url = new URL('http://local.rytlew.ski/api/auth/sign-in/social');
-		const req = new Request(url, {
-			headers: { origin: 'https://local.rytlew.ski' }
+	it('does NOT reflect scheme or port from untrusted client Origin or Referer headers', () => {
+		const httpUrl = new URL('http://local.example.com/api/auth/sign-in/social');
+		const originReq = new Request(httpUrl, {
+			headers: {
+				origin: 'https://local.example.com:8443',
+				referer: 'https://local.example.com:9443/evil'
+			}
 		});
-		expect(resolveRequestOrigin(url, req)).toBe('https://local.rytlew.ski');
-	});
+		expect(resolveRequestOrigin(httpUrl, originReq)).toBe('http://local.example.com');
 
-	it('preserves custom port from same-host Origin header', () => {
-		const url = new URL('http://local.rytlew.ski/api/auth/sign-in/social');
-		const req = new Request(url, {
-			headers: { origin: 'https://local.rytlew.ski:8443' }
+		const httpsUrl = new URL('https://local.example.com/trmnl/settings');
+		const crossPortReq = new Request(httpsUrl, {
+			headers: { origin: 'https://local.example.com:8443' }
 		});
-		expect(resolveRequestOrigin(url, req)).toBe('https://local.rytlew.ski:8443');
+		expect(resolveRequestOrigin(httpsUrl, crossPortReq)).toBe('https://local.example.com');
 	});
 
 	it('falls back to trustedOrigins https origin when proxy omits forwarded headers', () => {
-		const url = new URL('http://local.rytlew.ski/api/auth/callback/github');
+		const url = new URL('http://local.example.com/api/auth/callback/github');
 		const req = new Request(url);
 		expect(
-			resolveRequestOrigin(url, req, ['http://localhost:5173', 'https://local.rytlew.ski'])
-		).toBe('https://local.rytlew.ski');
+			resolveRequestOrigin(url, req, ['http://localhost:5173', 'https://local.example.com'])
+		).toBe('https://local.example.com');
 	});
 
 	it('supports CF-Visitor and Forwarded headers for https scheme', () => {
-		const url = new URL('http://local.rytlew.ski/api/auth/sign-in/social');
+		const url = new URL('http://local.example.com/api/auth/sign-in/social');
 		const cfReq = new Request(url, {
 			headers: { 'cf-visitor': '{"scheme":"https"}' }
 		});
-		expect(resolveRequestOrigin(url, cfReq)).toBe('https://local.rytlew.ski');
+		expect(resolveRequestOrigin(url, cfReq)).toBe('https://local.example.com');
 
 		const forwardedReq = new Request(url, {
-			headers: { forwarded: 'for=127.0.0.1;proto=https;host=local.rytlew.ski' }
+			headers: { forwarded: 'for=127.0.0.1;proto=https;host=local.example.com' }
 		});
-		expect(resolveRequestOrigin(url, forwardedReq)).toBe('https://local.rytlew.ski');
+		expect(resolveRequestOrigin(url, forwardedReq)).toBe('https://local.example.com');
 	});
 
 	it('never downgrades https request to http even if X-Forwarded-Proto is http', () => {
@@ -99,14 +100,14 @@ describe('resolveRequestOrigin', () => {
 
 describe('isHttpsOrigin & parseOriginList', () => {
 	it('detects https origins and normalizes origin lists', () => {
-		expect(isHttpsOrigin('https://local.rytlew.ski')).toBe(true);
+		expect(isHttpsOrigin('https://local.example.com')).toBe(true);
 		expect(isHttpsOrigin('http://localhost:5173')).toBe(false);
 		expect(
 			parseOriginList([
-				'http://localhost:5173, https://local.rytlew.ski/path',
+				'http://localhost:5173, https://local.example.com/path',
 				'invalid',
 				undefined
 			])
-		).toEqual(['http://localhost:5173', 'https://local.rytlew.ski']);
+		).toEqual(['http://localhost:5173', 'https://local.example.com']);
 	});
 });

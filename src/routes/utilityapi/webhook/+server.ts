@@ -7,15 +7,34 @@ import {
 	utilityapiWebhooksTable,
 	user
 } from '../../../db/schema';
-import { verifySecretConstantTime } from '#lib/server/crypto.ts';
+import { decryptSecret, verifySecretConstantTime } from '#lib/server/crypto.ts';
 import { getDb } from '#lib/server/db.ts';
+import { checkRateLimit } from '#lib/server/rateLimit.ts';
 import {
 	fetchAndSyncUtilityApiIntervals,
 	resolveUtilityApiToken,
 	syncUtilityApiMeterIncremental,
 	UTILITYAPI_ENV_TOKEN_SENTINEL
 } from '#lib/server/utilityapi.ts';
+import { isPlainObject, readBoundedText } from '#lib/server/validation.ts';
 import type { Webhook } from '../../../models/UtilityApi/WebHook';
+
+const MAX_WEBHOOK_BYTES = 256 * 1024;
+const MAX_EVENTS_PER_WEBHOOK = 25;
+const MAX_SEEN_EVENT_UIDS = 500;
+const seenEventUids = new Set<string>();
+
+function rememberEventUid(uid: string): boolean {
+	if (seenEventUids.has(uid)) {
+		return false;
+	}
+	if (seenEventUids.size >= MAX_SEEN_EVENT_UIDS) {
+		const oldest = seenEventUids.values().next().value;
+		if (oldest !== undefined) seenEventUids.delete(oldest);
+	}
+	seenEventUids.add(uid);
+	return true;
+}
 
 export const POST: RequestHandler = async ({ request }) => {
 	const expectedSecret = env.UTILITY_API_WEBHOOK_SECRET;
@@ -32,12 +51,32 @@ export const POST: RequestHandler = async ({ request }) => {
 		return json({ error: 'Unauthorized' }, { status: 401 });
 	}
 
-	let response: Webhook;
+	const rl = checkRateLimit('utilityapi_webhook', { limit: 60, windowMs: 60_000 });
+	if (!rl.allowed) {
+		return json(
+			{ error: 'Rate limit exceeded' },
+			{ status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+		);
+	}
+
+	const rawBody = await readBoundedText(request, MAX_WEBHOOK_BYTES);
+	if (rawBody === null) {
+		return json({ error: 'Webhook payload exceeds 256 KB limit' }, { status: 413 });
+	}
+
+	let parsed: unknown;
 	try {
-		response = (await request.json()) as Webhook;
+		parsed = JSON.parse(rawBody);
 	} catch {
 		return json({ error: 'Invalid JSON webhook payload' }, { status: 400 });
 	}
+	if (!isPlainObject(parsed)) {
+		return json({ error: 'Invalid JSON webhook payload' }, { status: 400 });
+	}
+	const response = parsed as unknown as Webhook;
+	const events = Array.isArray(response.events)
+		? response.events.slice(0, MAX_EVENTS_PER_WEBHOOK)
+		: [];
 	const db = getDb();
 
 	try {
@@ -55,7 +94,14 @@ export const POST: RequestHandler = async ({ request }) => {
 	}
 
 	const processEvents = async () => {
-		for (const event of response.events || []) {
+		for (const event of events) {
+			if (!isPlainObject(event) || typeof event.meter_uid !== 'string' || !event.meter_uid) {
+				continue;
+			}
+			const eventUid = typeof event.uid === 'string' ? event.uid.trim() : '';
+			if (eventUid && !rememberEventUid(eventUid)) {
+				continue;
+			}
 			try {
 				const matchingConn = await db
 					.select()
@@ -70,15 +116,16 @@ export const POST: RequestHandler = async ({ request }) => {
 
 				const siteId = matchingConn[0]?.site_id ?? null;
 				const connection = matchingConn[0];
+				const decryptedToken = await decryptSecret(connection?.access_token);
 				const owner =
-					connection?.access_token === UTILITYAPI_ENV_TOKEN_SENTINEL
+					decryptedToken === UTILITYAPI_ENV_TOKEN_SENTINEL && connection
 						? await db
 								.select({ email: user.email })
 								.from(user)
 								.where(eq(user.id, connection.user_id))
 								.limit(1)
 						: [];
-				const token = resolveUtilityApiToken(connection?.access_token, owner[0]?.email);
+				const token = resolveUtilityApiToken(decryptedToken, owner[0]?.email);
 
 				if (!token) {
 					console.warn(

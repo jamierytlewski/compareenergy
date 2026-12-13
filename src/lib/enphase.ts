@@ -151,8 +151,12 @@ export async function getEnphaseProductionTelemetry(
 	if (!res.ok) {
 		const body = await res.text();
 		const retryAfter = Number.parseInt(res.headers.get('retry-after') ?? '', 10);
+		logError('enphase_production_telemetry_failed', {
+			status: res.status,
+			body: body.slice(0, 500)
+		});
 		throw new EnphaseApiError(
-			`Enphase production telemetry failed (${res.status}): ${body}`,
+			`Enphase production telemetry failed (${res.status})`,
 			res.status,
 			body,
 			Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null
@@ -313,7 +317,7 @@ export async function exchangeEnphaseCode(
 			status: res.status,
 			body: errText.slice(0, 500)
 		});
-		throw new Error(`Enphase auth code exchange failed (${res.status}): ${errText}`);
+		throw new Error(`Enphase auth code exchange failed (${res.status})`);
 	}
 
 	return (await res.json()) as EnphaseTokenResponse;
@@ -342,7 +346,7 @@ export async function refreshEnphaseToken(refreshToken: string): Promise<Enphase
 			status: res.status,
 			body: errText.slice(0, 500)
 		});
-		throw new Error(`Enphase token refresh failed (${res.status}): ${errText}`);
+		throw new Error(`Enphase token refresh failed (${res.status})`);
 	}
 
 	return (await res.json()) as EnphaseTokenResponse;
@@ -423,7 +427,8 @@ export async function getEnphaseSystems(accessToken: string): Promise<EnphaseSys
 
 	if (!res.ok) {
 		const err = await res.text();
-		throw new Error(`Enphase get systems failed (${res.status}): ${err}`);
+		logError('enphase_get_systems_failed', { status: res.status, body: err.slice(0, 500) });
+		throw new Error(`Enphase get systems failed (${res.status})`);
 	}
 
 	return (await res.json()) as EnphaseSystemsResponse;
@@ -455,7 +460,8 @@ export async function getEnphaseSummary(
 
 	if (!res.ok) {
 		const err = await res.text();
-		throw new Error(`Enphase get summary failed (${res.status}): ${err}`);
+		logError('enphase_get_summary_failed', { status: res.status, body: err.slice(0, 500) });
+		throw new Error(`Enphase get summary failed (${res.status})`);
 	}
 
 	return (await res.json()) as EnphaseSummaryResponse;
@@ -491,8 +497,9 @@ export async function getEnphaseEnergyLifetime(
 		const parsedRetryAfter = retryAfterRaw ? Number.parseInt(retryAfterRaw, 10) : Number.NaN;
 		const retryAfterSeconds =
 			Number.isFinite(parsedRetryAfter) && parsedRetryAfter > 0 ? parsedRetryAfter : null;
+		logError('enphase_energy_lifetime_failed', { status: res.status, body: err.slice(0, 500) });
 		throw new EnphaseApiError(
-			`Enphase get energy_lifetime failed (${res.status}): ${err}`,
+			`Enphase get energy_lifetime failed (${res.status})`,
 			res.status,
 			err,
 			retryAfterSeconds

@@ -50,6 +50,13 @@
       "when": 1796698000000,
       "tag": "0006_dedupe_normalize_utilityapi_intervals",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796798000000,
+      "tag": "0007_api_token_hardening",
+      "breakpoints": true
     }
   ]
 }

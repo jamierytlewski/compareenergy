@@ -33,7 +33,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		redirect(303, '/login?redirect=/enphase/compare');
 	}
 
-	const range = url.searchParams.get('range') || '30d';
+	const rawRange = url.searchParams.get('range');
+	const VALID_RANGES = new Set(['7d', '30d', '90d', 'year', 'all']);
+	const range = rawRange && VALID_RANGES.has(rawRange) ? rawRange : '30d';
 	const db = getDb();
 
 	const enphaseToken = await getEnphaseToken(db, email);
@@ -87,8 +89,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			: endStr;
 	const profile = url.searchParams.get('profile') === 'month' ? 'month' : 'day';
 	const requestedMonth = url.searchParams.get('month');
+	const monthMatch = requestedMonth?.match(/^(\d{4})-(\d{2})$/);
+	const monthYear = monthMatch ? Number(monthMatch[1]) : 0;
 	const parsedMonth =
-		requestedMonth && /^\d{4}-\d{2}$/.test(requestedMonth)
+		monthMatch && monthYear >= 2000 && monthYear <= 2100
 			? new Date(`${requestedMonth}-01T00:00:00.000Z`)
 			: null;
 	const profileMonth =
@@ -166,6 +170,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		startStr = shiftDays(endStr, -90);
 	} else if (range === 'year') {
 		startStr = `${endStr.slice(0, 4)}-01-01`;
+	} else if (range === 'all') {
+		// Cap 'all' daily aggregation window to 730 days to keep Worker memory bounded
+		startStr = shiftDays(endStr, -730);
 	}
 
 	const enphaseByDate = new Map<string, number>();
