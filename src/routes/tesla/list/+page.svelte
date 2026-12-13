@@ -1,7 +1,13 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import { enhanceWithToast } from '#lib/formFeedback.ts';
+	import { useToasts } from '#lib/toast.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	const toasts = useToasts();
+	let isSubmitting = $state(false);
 </script>
 
 <svelte:head>
@@ -31,7 +37,18 @@
 				<span class="gw-badge gw-badge-tesla">{data.item.response.length} Found</span>
 			</div>
 			<div class="gw-panel-body">
-				<form method="POST" class="space-y-4">
+				<form
+					method="POST"
+					use:enhance={enhanceWithToast({
+						toasts,
+						key: 'tesla-list-bind',
+						pendingMessage: 'Binding Tesla site to TRMNL display…',
+						redirectMessage: 'Tesla site linked to TRMNL display.',
+						onStart: () => (isSubmitting = true),
+						onFinally: () => (isSubmitting = false)
+					})}
+					class="space-y-4"
+				>
 					{#if data.uuid}
 						<input type="hidden" name="uuid" value={data.uuid} />
 					{/if}
@@ -65,7 +82,19 @@
 						{/each}
 					</fieldset>
 
-					<button type="submit" class="gw-btn gw-btn-primary">Bind Site to TRMNL</button>
+					<button
+						type="submit"
+						disabled={isSubmitting}
+						aria-busy={isSubmitting}
+						class="gw-btn gw-btn-primary"
+					>
+						{#if isSubmitting}
+							<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+							<span>Binding…</span>
+						{:else}
+							Bind Site to TRMNL
+						{/if}
+					</button>
 				</form>
 			</div>
 		</section>

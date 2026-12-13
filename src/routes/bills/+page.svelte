@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageServerData } from './$types';
 	import type { BillParseConfidence, ParsedBill, ParsedBillCharge } from '#lib/billParser.ts';
+	import { useToasts } from '#lib/toast.svelte.ts';
 	import { goto, invalidateAll } from '$app/navigation';
 
 	type ParserUsed = 'regex' | 'gemini' | 'workers_ai';
@@ -15,6 +16,7 @@
 	let { data }: { data: PageServerData } = $props();
 
 	// Svelte 5 derived state from data
+	const toasts = useToasts();
 	const activeSiteId = $derived(data.activeSiteId);
 	const bills = $derived(data.bills);
 	const reconciliationsByBillId = $derived(data.reconciliationsByBillId ?? {});
@@ -338,6 +340,7 @@
 
 			const archivedNote = result?.r2_object_key ? ' PDF archived to R2.' : '';
 			successMsg = `Bill saved! Calculated Net Savings: $${(result?.savings?.totalNetSavings ?? 0).toFixed(2)}.${archivedNote}`;
+			toasts.success(successMsg, { key: 'bills-action' });
 			discardPreview();
 			rawInputText = '';
 			historyLoadingPhase = 'refreshing';
@@ -353,6 +356,7 @@
 			await invalidateAll();
 		} catch (err: unknown) {
 			parseError = err instanceof Error ? err.message : 'Error saving bill to database';
+			toasts.error(parseError, { key: 'bills-action' });
 		} finally {
 			isSaving = false;
 			savingHasPdf = false;
@@ -375,9 +379,11 @@
 				expandedBillId = null;
 			}
 			successMsg = 'Bill deleted successfully.';
+			toasts.success(successMsg, { key: 'bills-action' });
 			await invalidateAll();
 		} catch (err: unknown) {
 			parseError = err instanceof Error ? err.message : 'Failed to delete bill';
+			toasts.error(parseError, { key: 'bills-action' });
 		} finally {
 			isDeleting = null;
 			historyLoadingPhase = null;
@@ -404,9 +410,11 @@
 			}
 
 			successMsg = `Recalculated bill savings: $${(result?.savings?.totalNetSavings ?? 0).toFixed(2)}`;
+			toasts.success(successMsg, { key: 'bills-action' });
 			await invalidateAll();
 		} catch (err: unknown) {
 			parseError = err instanceof Error ? err.message : 'Error recalculating savings';
+			toasts.error(parseError, { key: 'bills-action' });
 		} finally {
 			isRecalculating = null;
 			historyLoadingPhase = null;
@@ -437,9 +445,11 @@
 			const count = result?.count ?? bills.length;
 			const total = result?.totalNetSavings ?? 0;
 			successMsg = `Recalculated all ${count} statement${count === 1 ? '' : 's'} — Cumulative Net Savings: $${total.toFixed(2)}`;
+			toasts.success(successMsg, { key: 'bills-action' });
 			await invalidateAll();
 		} catch (err: unknown) {
 			parseError = err instanceof Error ? err.message : 'Error recalculating all bills';
+			toasts.error(parseError, { key: 'bills-action' });
 		} finally {
 			isRecalculatingAll = false;
 			historyLoadingPhase = null;
@@ -468,10 +478,10 @@
 	</header>
 
 	{#if parseError}
-		<div role="alert" class="gw-alert gw-alert-danger">{parseError}</div>
+		<div class="gw-alert gw-alert-danger">{parseError}</div>
 	{/if}
 	{#if successMsg}
-		<div role="status" aria-live="polite" class="gw-alert gw-alert-ok">{successMsg}</div>
+		<div class="gw-alert gw-alert-ok">{successMsg}</div>
 	{/if}
 
 	{#if data.userSites.length > 0}

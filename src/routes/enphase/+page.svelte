@@ -1,5 +1,8 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import { enhanceWithToast } from '#lib/formFeedback.ts';
+	import { useToasts } from '#lib/toast.svelte.ts';
 	import {
 		ENPHASE_MAX_DAYS_PER_CHUNK,
 		buildEnphaseDateChunks,
@@ -12,6 +15,8 @@
 
 	let { data, form }: PageProps & { form?: ActionData } = $props();
 
+	const toasts = useToasts();
+	let busyAction = $state<string | null>(null);
 	let manualCode = $state('');
 	let manualRedirect = $state('https://api.enphaseenergy.com/oauth/redirect_uri');
 	let showManualCode = $state(false);
@@ -355,6 +360,7 @@
 				backfill.synced > 0
 					? `Backfill complete: ${backfill.synced} days saved${formatSummarySpan()} across ${backfill.calls} API ${backfill.calls === 1 ? 'call' : 'calls'}.`
 					: 'No historical production data returned for that range.';
+			toasts.success(backfill.message, { key: 'enphase-backfill' });
 			await invalidateAll();
 		} catch (err) {
 			if (controller.signal.aborted || cancelRequested) {
@@ -363,6 +369,7 @@
 			}
 			backfill.state = 'error';
 			backfill.message = err instanceof Error ? err.message : 'Backfill failed.';
+			toasts.error(backfill.message, { key: 'enphase-backfill' });
 			if (backfill.synced > 0) {
 				await invalidateAll();
 			}
@@ -395,7 +402,7 @@
 	</header>
 
 	{#if form?.error || data.error}
-		<div role="alert" class="gw-alert gw-alert-danger">
+		<div role={data.error && !form?.error ? 'alert' : undefined} class="gw-alert gw-alert-danger">
 			<div>
 				<div class="font-semibold">Error</div>
 				<div>{form?.error || data.error}</div>
@@ -475,7 +482,19 @@
 				</dl>
 
 				{#if data.availableSystems.length > 1}
-					<form method="POST" action="?/select_system" class="flex flex-wrap items-center gap-3">
+					<form
+						method="POST"
+						action="?/select_system"
+						use:enhance={enhanceWithToast({
+							toasts,
+							key: 'enphase-select-system',
+							pendingMessage: 'Saving Enphase system selection…',
+							reset: false,
+							onStart: () => (busyAction = 'select_system'),
+							onFinally: () => (busyAction = null)
+						})}
+						class="flex flex-wrap items-center gap-3"
+					>
 						<label for="system_select" class="text-xs font-semibold text-[var(--color-ink-muted)]">
 							Switch System
 						</label>
@@ -493,7 +512,19 @@
 								</option>
 							{/each}
 						</select>
-						<button type="submit" class="gw-btn gw-btn-secondary gw-btn-sm">Save</button>
+						<button
+							type="submit"
+							disabled={busyAction === 'select_system'}
+							aria-busy={busyAction === 'select_system'}
+							class="gw-btn gw-btn-secondary gw-btn-sm"
+						>
+							{#if busyAction === 'select_system'}
+								<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+								<span>Saving…</span>
+							{:else}
+								Save
+							{/if}
+						</button>
 					</form>
 				{/if}
 
@@ -507,8 +538,30 @@
 								Fetches today's total production in 1 API call and writes to D1.
 							</p>
 						</div>
-						<form method="POST" action="?/sync_today">
-							<button type="submit" class="gw-btn gw-btn-primary gw-btn-sm">Sync Today</button>
+						<form
+							method="POST"
+							action="?/sync_today"
+							use:enhance={enhanceWithToast({
+								toasts,
+								key: 'enphase-sync-today',
+								pendingMessage: "Syncing today's Enphase production…",
+								onStart: () => (busyAction = 'sync_today'),
+								onFinally: () => (busyAction = null)
+							})}
+						>
+							<button
+								type="submit"
+								disabled={busyAction === 'sync_today'}
+								aria-busy={busyAction === 'sync_today'}
+								class="gw-btn gw-btn-primary gw-btn-sm"
+							>
+								{#if busyAction === 'sync_today'}
+									<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+									<span>Syncing…</span>
+								{:else}
+									Sync Today
+								{/if}
+							</button>
 						</form>
 					</div>
 
@@ -647,15 +700,32 @@
 						View Daily Comparison: Enphase vs. Tesla &rarr;
 					</a>
 
-					<form method="POST" action="?/disconnect">
+					<form
+						method="POST"
+						action="?/disconnect"
+						use:enhance={enhanceWithToast({
+							toasts,
+							key: 'enphase-disconnect',
+							pendingMessage: 'Disconnecting Enphase…',
+							onStart: () => (busyAction = 'disconnect'),
+							onFinally: () => (busyAction = null)
+						})}
+					>
 						<button
 							type="submit"
+							disabled={busyAction === 'disconnect'}
+							aria-busy={busyAction === 'disconnect'}
 							onclick={(e) => {
 								if (!confirm('Are you sure you want to disconnect Enphase?')) e.preventDefault();
 							}}
 							class="gw-btn gw-btn-danger gw-btn-sm"
 						>
-							Disconnect Enphase
+							{#if busyAction === 'disconnect'}
+								<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+								<span>Disconnecting…</span>
+							{:else}
+								Disconnect Enphase
+							{/if}
 						</button>
 					</form>
 				</div>
@@ -697,6 +767,14 @@
 					<form
 						method="POST"
 						action="?/manual_code"
+						use:enhance={enhanceWithToast({
+							toasts,
+							key: 'enphase-manual-code',
+							pendingMessage: 'Exchanging Enphase authorization code…',
+							redirectMessage: 'Enphase account connected.',
+							onStart: () => (busyAction = 'manual_code'),
+							onFinally: () => (busyAction = null)
+						})}
 						class="space-y-4 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-4"
 					>
 						<h3 class="gw-h3">Manual Authorization Code Exchange</h3>
@@ -722,8 +800,18 @@
 								class="gw-input gw-mono text-xs"
 							/>
 						</div>
-						<button type="submit" class="gw-btn gw-btn-primary gw-btn-sm">
-							Exchange Code &amp; Connect
+						<button
+							type="submit"
+							disabled={busyAction === 'manual_code'}
+							aria-busy={busyAction === 'manual_code'}
+							class="gw-btn gw-btn-primary gw-btn-sm"
+						>
+							{#if busyAction === 'manual_code'}
+								<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+								<span>Connecting…</span>
+							{:else}
+								Exchange Code &amp; Connect
+							{/if}
 						</button>
 					</form>
 				{/if}

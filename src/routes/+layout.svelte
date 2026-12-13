@@ -4,13 +4,17 @@
 	import { goto, invalidateAll, onNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import AskEnergyDrawer from '#lib/components/AskEnergyDrawer.svelte';
+	import ToastViewport from '#lib/components/ToastViewport.svelte';
 	import { AskEnergyController } from '#lib/components/askEnergyController.svelte.ts';
 	import { theme } from '#lib/theme.svelte.ts';
+	import { ToastController, setToastContext } from '#lib/toast.svelte.ts';
 	import { attachDialogDismissHandlers, closeModalDialog, openModalDialog } from '#lib/topLayer.ts';
 
 	let { data, children } = $props();
 
 	const askController = new AskEnergyController();
+	const toastController = new ToastController();
+	setToastContext(toastController);
 	const isAuthenticated = $derived(Boolean(data.user));
 	const currentPath = $derived(page.url.pathname);
 	const isNavigating = $derived(Boolean(navigating.to));
@@ -114,6 +118,12 @@
 
 	$effect(() => {
 		return theme.init();
+	});
+
+	$effect(() => {
+		return () => {
+			toastController.destroy();
+		};
 	});
 
 	$effect(() => {
@@ -500,6 +510,7 @@
 	</main>
 
 	<AskEnergyDrawer controller={askController} {isAuthenticated} siteId={null} />
+	<ToastViewport controller={toastController} />
 </div>
 
 <style>

@@ -1,10 +1,16 @@
 <script lang="ts">
-	import type { ActionData, PageProps } from './$types';
+	import { enhance } from '$app/forms';
+	import { enhanceWithToast } from '#lib/formFeedback.ts';
 	import { theme, type ColorSchemePreference } from '#lib/theme.svelte.ts';
+	import { useToasts } from '#lib/toast.svelte.ts';
+	import type { ActionData, PageProps } from './$types';
 
 	let { data, form }: PageProps & { form?: ActionData } = $props();
 	let primarySite = $derived(data.sites[0] ?? null);
 
+	const toasts = useToasts();
+	let busyAction = $state<string | null>(null);
+	let busyTokenId = $state<string | null>(null);
 	let tokenName = $state('');
 	let copied = $state(false);
 
@@ -28,6 +34,11 @@
 		try {
 			await navigator.clipboard.writeText(value);
 			copied = true;
+			toasts.success('API token copied to clipboard.', {
+				key: 'copy-token',
+				persistent: false,
+				durationMs: 4000
+			});
 			setTimeout(() => (copied = false), 2000);
 		} catch {
 			// clipboard unavailable
@@ -55,11 +66,11 @@
 	</header>
 
 	{#if form?.error}
-		<div role="alert" class="gw-alert gw-alert-danger">{form.error}</div>
+		<div class="gw-alert gw-alert-danger">{form.error}</div>
 	{/if}
 
 	{#if form?.message}
-		<div role="status" aria-live="polite" class="gw-alert gw-alert-ok">{form.message}</div>
+		<div class="gw-alert gw-alert-ok">{form.message}</div>
 	{/if}
 
 	{#if form?.newToken}
@@ -87,9 +98,6 @@
 				>
 					{copied ? 'Copied' : 'Copy Token'}
 				</button>
-			</div>
-			<div class="sr-only" role="status" aria-live="polite">
-				{copied ? 'API token copied to clipboard.' : ''}
 			</div>
 		</div>
 	{/if}
@@ -296,7 +304,28 @@
 		</div>
 
 		<div class="gw-panel-body space-y-5">
-			<form method="POST" action="?/create_token" class="flex flex-col gap-3 sm:flex-row">
+			<form
+				method="POST"
+				action="?/create_token"
+				use:enhance={enhanceWithToast({
+					toasts,
+					key: 'integrations-create-token',
+					pendingMessage: 'Generating API token…',
+					reset: true,
+					successMessage: (resultData) =>
+						typeof resultData.message === 'string'
+							? resultData.message
+							: 'API token created. Copy it from the banner at the top of the page.',
+					onStart: () => (busyAction = 'create_token'),
+					onResult: (result) => {
+						if (result.type === 'success') {
+							tokenName = '';
+						}
+					},
+					onFinally: () => (busyAction = null)
+				})}
+				class="flex flex-col gap-3 sm:flex-row"
+			>
 				<label for="api-token-name" class="sr-only">API token name</label>
 				<input
 					id="api-token-name"
@@ -307,7 +336,19 @@
 					required
 					class="gw-input flex-1 text-sm"
 				/>
-				<button type="submit" class="gw-btn gw-btn-primary">Generate Token</button>
+				<button
+					type="submit"
+					disabled={busyAction === 'create_token'}
+					aria-busy={busyAction === 'create_token'}
+					class="gw-btn gw-btn-primary"
+				>
+					{#if busyAction === 'create_token'}
+						<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+						<span>Generating…</span>
+					{:else}
+						Generate Token
+					{/if}
+				</button>
 			</form>
 
 			{#if data.apiTokens.length > 0}
@@ -333,14 +374,34 @@
 										{token.last_used_at ? new Date(token.last_used_at).toLocaleString() : 'Never'}
 									</td>
 									<td data-label="Action" class="text-right">
-										<form method="POST" action="?/revoke_token" class="inline">
+										<form
+											method="POST"
+											action="?/revoke_token"
+											use:enhance={enhanceWithToast({
+												toasts,
+												key: `integrations-revoke-${token.id}`,
+												pendingMessage: `Revoking token ${token.name}…`,
+												onStart: () => (busyTokenId = token.id),
+												onFinally: () => {
+													if (busyTokenId === token.id) busyTokenId = null;
+												}
+											})}
+											class="inline"
+										>
 											<input type="hidden" name="token_id" value={token.id} />
 											<button
 												type="submit"
+												disabled={busyTokenId === token.id}
+												aria-busy={busyTokenId === token.id}
 												aria-label={`Revoke API token ${token.name}`}
 												class="gw-btn gw-btn-danger gw-btn-sm"
 											>
-												Revoke
+												{#if busyTokenId === token.id}
+													<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+													<span>Revoking…</span>
+												{:else}
+													Revoke
+												{/if}
 											</button>
 										</form>
 									</td>

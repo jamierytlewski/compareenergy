@@ -3,9 +3,12 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import EnergyChart from '#lib/components/EnergyChart.svelte';
 	import type { EnergySeries } from '#lib/charts/energyChart.ts';
+	import { useToasts } from '#lib/toast.svelte.ts';
 	import { attachDialogDismissHandlers, closeModalDialog, openModalDialog } from '#lib/topLayer.ts';
 
 	let { data }: { data: PageServerData } = $props();
+
+	const toasts = useToasts();
 
 	// Svelte 5 derived state from data
 	const activeSiteId = $derived(data.activeSiteId);
@@ -65,7 +68,6 @@
 	let showSettingsModal = $state(false);
 	let settingsDialogEl = $state<HTMLDialogElement | null>(null);
 	let settingsError = $state<string | null>(null);
-	let settingsSuccess = $state<string | null>(null);
 
 	// Editable financial settings
 	let netSystemCost = $state(25000);
@@ -77,7 +79,6 @@
 		installDate = paybackSummary?.installDate ?? '';
 		incentiveNotes = paybackSummary?.notes ?? '';
 		settingsError = null;
-		settingsSuccess = null;
 		showSettingsModal = true;
 	}
 
@@ -144,21 +145,12 @@
 		nonSummerAvg > 0 ? Math.round(((summerAvg - nonSummerAvg) / nonSummerAvg) * 100) : 0
 	);
 
-	let closeSettingsTimer: ReturnType<typeof setTimeout> | undefined;
-
-	$effect(() => {
-		return () => {
-			if (closeSettingsTimer) clearTimeout(closeSettingsTimer);
-		};
-	});
-
 	async function saveFinancialSettings(e: Event) {
 		e.preventDefault();
 		if (!activeSiteId || isSavingSettings) return;
 
 		isSavingSettings = true;
 		settingsError = null;
-		settingsSuccess = null;
 
 		try {
 			const res = await fetch('/api/settings/financial', {
@@ -185,13 +177,9 @@
 				throw new Error(result.error || `Failed to save settings (${res.status})`);
 			}
 
-			settingsSuccess = 'Settings saved!';
 			await invalidateAll();
-			if (closeSettingsTimer) clearTimeout(closeSettingsTimer);
-			closeSettingsTimer = setTimeout(() => {
-				showSettingsModal = false;
-				settingsSuccess = null;
-			}, 500);
+			closeSettingsModal();
+			toasts.success('Financial settings saved.', { key: 'savings-financial-settings' });
 		} catch (err: unknown) {
 			settingsError = err instanceof Error ? err.message : 'Error updating financial settings';
 		} finally {
@@ -760,11 +748,6 @@
 			{#if settingsError}
 				<div role="alert" class="gw-alert gw-alert-danger mb-4 text-xs">{settingsError}</div>
 			{/if}
-			{#if settingsSuccess}
-				<div role="status" aria-live="polite" class="gw-alert gw-alert-ok mb-4 text-xs">
-					{settingsSuccess}
-				</div>
-			{/if}
 
 			<form onsubmit={saveFinancialSettings} class="space-y-4">
 				<div>
@@ -809,8 +792,18 @@
 					<button type="button" onclick={closeSettingsModal} class="gw-btn gw-btn-secondary">
 						Cancel
 					</button>
-					<button type="submit" disabled={isSavingSettings} class="gw-btn gw-btn-primary">
-						{isSavingSettings ? 'Saving...' : 'Save Settings'}
+					<button
+						type="submit"
+						disabled={isSavingSettings}
+						aria-busy={isSavingSettings}
+						class="gw-btn gw-btn-primary"
+					>
+						{#if isSavingSettings}
+							<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+							<span>Saving…</span>
+						{:else}
+							Save Settings
+						{/if}
 					</button>
 				</div>
 			</form>

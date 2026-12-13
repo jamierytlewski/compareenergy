@@ -32,11 +32,88 @@ function supportsTopLayerExit(): boolean {
 	);
 }
 
+const modalStateListeners = new Set<(open: boolean) => void>();
+
+export function hasOpenModalDialog(): boolean {
+	return typeof document !== 'undefined' && Boolean(document.querySelector('dialog:modal'));
+}
+
+function notifyModalDialogState(): void {
+	const open = hasOpenModalDialog();
+	for (const listener of modalStateListeners) {
+		listener(open);
+	}
+}
+
+export function subscribeModalDialogState(listener: (open: boolean) => void): () => void {
+	modalStateListeners.add(listener);
+	return () => {
+		modalStateListeners.delete(listener);
+	};
+}
+
+function isPopoverElementOpen(el: HTMLElement): boolean {
+	try {
+		return el.matches(':popover-open');
+	} catch {
+		return false;
+	}
+}
+
+export function isManualPopoverOpen(el: HTMLElement | null | undefined): boolean {
+	if (!el) return false;
+	return isPopoverElementOpen(el) || el.hasAttribute('data-popover-open');
+}
+
+export function openManualPopover(el: HTMLElement | null | undefined): void {
+	if (!el) return;
+	el.removeAttribute('data-closing');
+	el.setAttribute('data-popover-open', '');
+	if (typeof el.showPopover === 'function' && !isPopoverElementOpen(el)) {
+		try {
+			el.showPopover();
+		} catch {
+			// Ignore environments where manual popover API throws
+		}
+	}
+}
+
+export async function closeManualPopover(el: HTMLElement | null | undefined): Promise<void> {
+	if (!el || !isManualPopoverOpen(el)) return;
+
+	const reducedMotion =
+		typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+	if (!reducedMotion && !supportsTopLayerExit()) {
+		el.setAttribute('data-closing', '');
+		const animations = el.getAnimations({ subtree: true });
+		if (animations.length > 0) {
+			await Promise.race([
+				Promise.allSettled(animations.map((anim) => anim.finished)),
+				new Promise<void>((resolve) => setTimeout(resolve, 220))
+			]);
+		}
+		if (!el.hasAttribute('data-closing')) return;
+		el.removeAttribute('data-closing');
+	}
+
+	el.removeAttribute('data-popover-open');
+	if (typeof el.hidePopover === 'function' && isPopoverElementOpen(el)) {
+		try {
+			el.hidePopover();
+		} catch {
+			// Ignore environments where manual popover API throws
+		}
+	}
+}
+
 export function openModalDialog(dialog: HTMLDialogElement | null | undefined): void {
 	if (!dialog) return;
 	dialog.removeAttribute('data-closing');
 	if (!dialog.open) {
 		dialog.showModal();
+		dialog.addEventListener('close', notifyModalDialogState, { once: true });
+		notifyModalDialogState();
 	}
 }
 
@@ -63,6 +140,7 @@ export async function closeModalDialog(
 
 	if (dialog.open) {
 		dialog.close();
+		notifyModalDialogState();
 	}
 }
 

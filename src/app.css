@@ -268,7 +268,9 @@
 	}
 
 	.gw-dialog,
-	.gw-drawer {
+	.gw-drawer,
+	.gw-toast-viewport,
+	.gw-toast {
 		transform: none !important;
 		transition-property: opacity, overlay, display;
 		transition-duration: 0.1s;
@@ -276,7 +278,9 @@
 
 	@starting-style {
 		.gw-dialog[open]:where(:not([data-closing])),
-		.gw-drawer[open]:where(:not([data-closing])) {
+		.gw-drawer[open]:where(:not([data-closing])),
+		.gw-toast-viewport:popover-open:where(:not([data-closing])),
+		.gw-toast-viewport[data-popover-open]:where(:not([data-closing])) {
 			transform: none;
 		}
 	}
@@ -1219,6 +1223,178 @@
 			--_used-spinner-duration: 6s;
 			--progress-dash-animation: ;
 			--arc-end: 158deg;
+		}
+	}
+
+	progress.gw-spinner:indeterminate.gw-spinner-sm {
+		--size: 0.9rem;
+		--thickness: 2px;
+		--spinner-color: currentColor;
+		--track-color: color-mix(in srgb, currentColor 25%, transparent);
+		flex-shrink: 0;
+	}
+
+	/* Top-Layer Manual Popover Toast Notifications */
+	.gw-toast-viewport {
+		position: fixed;
+		z-index: 60;
+		inset: auto 0.75rem calc(0.75rem + env(safe-area-inset-bottom, 0px)) 0.75rem;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		overflow: visible;
+		width: auto;
+		max-width: none;
+		display: none;
+		flex-direction: column;
+		gap: 0.5rem;
+		pointer-events: none;
+
+		opacity: 0;
+		transform: translateY(8px);
+		transition:
+			opacity 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+			transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+			overlay 160ms ease,
+			display 160ms ease;
+		transition-behavior: allow-discrete;
+	}
+
+	@media (min-width: 640px) {
+		.gw-toast-viewport {
+			inset: auto 1rem 1rem auto;
+			width: min(24rem, calc(100vw - 2rem));
+			max-width: calc(100vw - 2rem);
+		}
+	}
+
+	.gw-toast-viewport:popover-open:where(:not([data-closing])),
+	.gw-toast-viewport[data-popover-open]:where(:not([data-closing])) {
+		display: flex;
+		opacity: 1;
+		transform: translateY(0);
+	}
+
+	@starting-style {
+		.gw-toast-viewport:popover-open:where(:not([data-closing])),
+		.gw-toast-viewport[data-popover-open]:where(:not([data-closing])) {
+			opacity: 0;
+			transform: translateY(8px);
+		}
+	}
+
+	.gw-toast {
+		pointer-events: auto;
+		display: flex;
+		align-items: flex-start;
+		gap: 0.75rem;
+		padding: 0.75rem 0.875rem;
+		border: 1px solid var(--color-border-strong);
+		border-radius: var(--radius-md);
+		background-color: var(--color-surface-elevated);
+		color: var(--color-ink);
+		box-shadow: 0 12px 32px -8px var(--color-scrim);
+		font-size: 0.8125rem;
+		line-height: 1.4;
+	}
+
+	.gw-toast-ok {
+		border-color: var(--color-status-ok);
+	}
+
+	.gw-toast-danger {
+		border-color: var(--color-status-danger);
+	}
+
+	.gw-toast-warn {
+		border-color: var(--color-status-warn);
+	}
+
+	.gw-toast-info {
+		border-color: var(--color-route-grid);
+	}
+
+	.gw-toast-pending {
+		border-color: var(--color-accent);
+	}
+
+	.gw-toast-icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		margin-top: 0.1rem;
+	}
+
+	.gw-toast-ok .gw-toast-icon {
+		color: var(--color-status-ok);
+	}
+
+	.gw-toast-danger .gw-toast-icon {
+		color: var(--color-status-danger);
+	}
+
+	.gw-toast-warn .gw-toast-icon {
+		color: var(--color-status-warn);
+	}
+
+	.gw-toast-info .gw-toast-icon {
+		color: var(--color-route-grid);
+	}
+
+	.gw-toast-pending .gw-toast-icon {
+		color: var(--color-accent-text);
+	}
+
+	.gw-toast-body {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.gw-toast-title {
+		font-family: var(--font-display);
+		font-size: 0.8125rem;
+		font-weight: 600;
+		color: var(--color-ink);
+		margin-bottom: 0.15rem;
+	}
+
+	.gw-toast-message {
+		margin: 0;
+		color: var(--color-ink);
+		overflow-wrap: anywhere;
+	}
+
+	.gw-toast-dismiss {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		min-width: 2rem;
+		min-height: 2rem;
+		margin: -0.25rem -0.25rem -0.25rem 0;
+		border-radius: var(--radius-sm);
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--color-ink-muted);
+		cursor: pointer;
+		transition:
+			background-color 140ms ease,
+			color 140ms ease,
+			border-color 140ms ease;
+	}
+
+	.gw-toast-dismiss:hover {
+		background-color: var(--color-surface-subtle);
+		border-color: var(--color-border);
+		color: var(--color-ink);
+	}
+
+	@media (pointer: coarse) {
+		.gw-toast-dismiss {
+			min-width: 2.75rem;
+			min-height: 2.75rem;
 		}
 	}
 

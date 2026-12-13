@@ -1,8 +1,13 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import { enhanceWithToast } from '#lib/formFeedback.ts';
+	import { useToasts } from '#lib/toast.svelte.ts';
 	import type { ActionData, PageProps } from './$types';
 
 	let { data, form }: PageProps & { form?: ActionData } = $props();
 
+	const toasts = useToasts();
+	let busyAction = $state<string | null>(null);
 	let apiToken = $state('');
 	let meterUidOverride = $state<string | null>(null);
 	let meterUid = $derived(meterUidOverride ?? data.meterUid ?? '');
@@ -10,6 +15,10 @@
 	let preset = $derived(presetOverride ?? '30d');
 	let customStart = $state('');
 	let customEnd = $state('');
+
+	function getConfigActionName(action: URL): 'discover_meters' | 'save_config' {
+		return action.search.includes('discover_meters') ? 'discover_meters' : 'save_config';
+	}
 </script>
 
 <svelte:head>
@@ -48,10 +57,10 @@
 		</section>
 	{:else}
 		{#if form?.error}
-			<div role="alert" class="gw-alert gw-alert-danger">{form.error}</div>
+			<div class="gw-alert gw-alert-danger">{form.error}</div>
 		{/if}
 		{#if form?.message}
-			<div role="status" aria-live="polite" class="gw-alert gw-alert-ok">{form.message}</div>
+			<div class="gw-alert gw-alert-ok">{form.message}</div>
 		{/if}
 
 		<!-- KPI Summary Strip -->
@@ -123,7 +132,26 @@
 						>) and select your Consumers Energy meter UID.
 					</p>
 
-					<form method="POST" action="?/save_config" class="space-y-4">
+					<form
+						method="POST"
+						action="?/save_config"
+						use:enhance={enhanceWithToast({
+							toasts,
+							key: ({ action }) => `utilityapi-${getConfigActionName(action)}`,
+							pendingMessage: ({ action }) =>
+								getConfigActionName(action) === 'discover_meters'
+									? 'Fetching UtilityAPI meters…'
+									: 'Saving UtilityAPI configuration…',
+							reset: false,
+							onStart: ({ action }) => {
+								busyAction = getConfigActionName(action);
+							},
+							onFinally: () => {
+								busyAction = null;
+							}
+						})}
+						class="space-y-4"
+					>
 						<div>
 							<label for="api_token" class="gw-label">UtilityAPI Token</label>
 							<input
@@ -189,24 +217,64 @@
 						</div>
 
 						<div class="flex flex-wrap items-center gap-2 pt-1">
-							<button type="submit" class="gw-btn gw-btn-primary">Save Configuration</button>
-							<button type="submit" formaction="?/discover_meters" class="gw-btn gw-btn-secondary">
-								Fetch Meters from API
+							<button
+								type="submit"
+								disabled={busyAction === 'save_config' || busyAction === 'discover_meters'}
+								aria-busy={busyAction === 'save_config'}
+								class="gw-btn gw-btn-primary"
+							>
+								{#if busyAction === 'save_config'}
+									<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+									<span>Saving…</span>
+								{:else}
+									Save Configuration
+								{/if}
+							</button>
+							<button
+								type="submit"
+								formaction="?/discover_meters"
+								disabled={busyAction === 'save_config' || busyAction === 'discover_meters'}
+								aria-busy={busyAction === 'discover_meters'}
+								class="gw-btn gw-btn-secondary"
+							>
+								{#if busyAction === 'discover_meters'}
+									<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+									<span>Fetching…</span>
+								{:else}
+									Fetch Meters from API
+								{/if}
 							</button>
 						</div>
 					</form>
 
 					{#if data.meterUid}
 						<div class="border-t border-[var(--color-border)] pt-3">
-							<form method="POST" action="?/disconnect">
+							<form
+								method="POST"
+								action="?/disconnect"
+								use:enhance={enhanceWithToast({
+									toasts,
+									key: 'utilityapi-disconnect',
+									pendingMessage: 'Disconnecting UtilityAPI…',
+									onStart: () => (busyAction = 'disconnect'),
+									onFinally: () => (busyAction = null)
+								})}
+							>
 								<button
 									type="submit"
+									disabled={busyAction === 'disconnect'}
+									aria-busy={busyAction === 'disconnect'}
 									onclick={(e) => {
 										if (!confirm('Disconnect UtilityAPI meter from this site?')) e.preventDefault();
 									}}
 									class="gw-btn gw-btn-danger gw-btn-sm"
 								>
-									Disconnect UtilityAPI
+									{#if busyAction === 'disconnect'}
+										<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+										<span>Disconnecting…</span>
+									{:else}
+										Disconnect UtilityAPI
+									{/if}
 								</button>
 							</form>
 						</div>
@@ -226,7 +294,19 @@
 						>) without waiting for webhooks.
 					</p>
 
-					<form method="POST" action="?/backfill" class="space-y-4">
+					<form
+						method="POST"
+						action="?/backfill"
+						use:enhance={enhanceWithToast({
+							toasts,
+							key: 'utilityapi-backfill',
+							pendingMessage: 'Syncing UtilityAPI intervals…',
+							reset: false,
+							onStart: () => (busyAction = 'backfill'),
+							onFinally: () => (busyAction = null)
+						})}
+						class="space-y-4"
+					>
 						<div class="gw-segmented flex-wrap" role="group" aria-label="Backfill window">
 							{#each [{ id: '30d', label: 'Last 30 Days' }, { id: '90d', label: 'Last 90 Days' }, { id: '365d', label: 'Last 365 Days' }, { id: 'custom', label: 'Custom Range' }] as opt (opt.id)}
 								<button
@@ -267,8 +347,18 @@
 							</div>
 						{/if}
 
-						<button type="submit" disabled={!data.meterUid} class="gw-btn gw-btn-primary">
-							Sync &amp; Backfill Intervals
+						<button
+							type="submit"
+							disabled={!data.meterUid || busyAction === 'backfill'}
+							aria-busy={busyAction === 'backfill'}
+							class="gw-btn gw-btn-primary"
+						>
+							{#if busyAction === 'backfill'}
+								<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+								<span>Syncing…</span>
+							{:else}
+								Sync &amp; Backfill Intervals
+							{/if}
 						</button>
 					</form>
 				</div>

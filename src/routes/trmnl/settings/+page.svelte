@@ -2,9 +2,14 @@
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { enhanceWithToast } from '#lib/formFeedback.ts';
+	import { useToasts } from '#lib/toast.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	const toasts = useToasts();
+	let busyAction = $state<string | null>(null);
 
 	let selectedViewMode = $derived(data.device?.view_mode ?? 'powerwall');
 	let instanceLabel = $derived(data.device?.instance_label ?? data.defaultInstanceLabel);
@@ -54,11 +59,11 @@
 	</header>
 
 	{#if form?.error}
-		<div role="alert" class="gw-alert gw-alert-danger">{form.error}</div>
+		<div class="gw-alert gw-alert-danger">{form.error}</div>
 	{/if}
 
 	{#if form?.message}
-		<div role="status" aria-live="polite" class="gw-alert gw-alert-ok">{form.message}</div>
+		<div class="gw-alert gw-alert-ok">{form.message}</div>
 	{/if}
 
 	{#if data.linkedDevices && data.linkedDevices.length > 1}
@@ -105,12 +110,36 @@
 						>{data.signedInEmail}</span
 					>).
 				</p>
-				<form method="POST" action="?/claim_device" class="flex flex-wrap items-center gap-3">
+				<form
+					method="POST"
+					action="?/claim_device"
+					use:enhance={enhanceWithToast({
+						toasts,
+						key: 'trmnl-claim-device',
+						pendingMessage: 'Claiming TRMNL display…',
+						redirectMessage: 'TRMNL display claimed and linked to your account.',
+						onStart: () => (busyAction = 'claim_device'),
+						onFinally: () => (busyAction = null)
+					})}
+					class="flex flex-wrap items-center gap-3"
+				>
 					<input type="hidden" name="uuid" value={data.pendingClaim.uuid} />
 					{#if data.pendingClaim.jwt}
 						<input type="hidden" name="jwt" value={data.pendingClaim.jwt} />
 					{/if}
-					<button type="submit" class="gw-btn gw-btn-primary">Claim &amp; Link Display</button>
+					<button
+						type="submit"
+						disabled={busyAction === 'claim_device'}
+						aria-busy={busyAction === 'claim_device'}
+						class="gw-btn gw-btn-primary"
+					>
+						{#if busyAction === 'claim_device'}
+							<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+							<span>Claiming…</span>
+						{:else}
+							Claim &amp; Link Display
+						{/if}
+					</button>
 					<a href="/settings/integrations" class="gw-btn gw-btn-secondary">Cancel</a>
 				</form>
 			</div>
@@ -180,11 +209,14 @@
 				<form
 					method="POST"
 					action={uuid ? `?/save_settings&uuid=${encodeURIComponent(uuid)}` : '?/save_settings'}
-					use:enhance={() => {
-						return async ({ update }) => {
-							await update({ reset: false });
-						};
-					}}
+					use:enhance={enhanceWithToast({
+						toasts,
+						key: 'trmnl-save-settings',
+						pendingMessage: 'Saving TRMNL display settings…',
+						reset: false,
+						onStart: () => (busyAction = 'save_settings'),
+						onFinally: () => (busyAction = null)
+					})}
 					class="space-y-5"
 				>
 					<input type="hidden" name="uuid" value={uuid ?? ''} />
@@ -233,7 +265,19 @@
 						</p>
 					</div>
 
-					<button type="submit" class="gw-btn gw-btn-primary">Save Display Settings</button>
+					<button
+						type="submit"
+						disabled={busyAction === 'save_settings'}
+						aria-busy={busyAction === 'save_settings'}
+						class="gw-btn gw-btn-primary"
+					>
+						{#if busyAction === 'save_settings'}
+							<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+							<span>Saving…</span>
+						{:else}
+							Save Display Settings
+						{/if}
+					</button>
 				</form>
 			</div>
 		</section>

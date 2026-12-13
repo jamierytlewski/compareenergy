@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import { enhanceWithToast } from '#lib/formFeedback.ts';
+	import { useToasts } from '#lib/toast.svelte.ts';
 	import type { ActionData, PageProps, SubmitFunction } from './$types';
 
 	let { data, form }: PageProps & { form?: ActionData } = $props();
 
+	const toasts = useToasts();
 	let apiKey = $state('');
 	let backfillDaysOverride = $state<string | null>(null);
 	let backfillDays = $derived(backfillDaysOverride ?? '30');
@@ -12,20 +15,34 @@
 	let auxIsGas = $derived(auxIsGasOverride ?? data.profile.aux_is_gas === 1);
 	let busyAction = $state<string | null>(null);
 
+	const pendingMessages: Record<string, string> = {
+		request_pin: 'Generating Ecobee PIN…',
+		verify_pin: 'Completing Ecobee authorization…',
+		select_thermostat: 'Saving thermostat selection…',
+		disconnect: 'Disconnecting Ecobee cloud…',
+		upload_csv: 'Importing Ecobee CSV…',
+		auto_calibrate: 'Auto-calibrating HVAC stages from Tesla load…',
+		save_profile: 'Saving HVAC profile & recalculating kWh…'
+	};
+
 	function enhanceAction(actionName: string, options: { reset?: boolean } = {}): SubmitFunction {
-		return () => {
-			busyAction = actionName;
-			return async ({ update }) => {
-				try {
-					await update({ reset: options.reset ?? true });
-					if (actionName === 'save_profile' || actionName === 'auto_calibrate') {
-						auxIsGasOverride = null;
-					}
-				} finally {
-					busyAction = null;
+		return enhanceWithToast({
+			toasts,
+			key: `ecobee-${actionName}`,
+			pendingMessage: pendingMessages[actionName] ?? 'Saving changes…',
+			reset: options.reset ?? true,
+			onStart: () => {
+				busyAction = actionName;
+			},
+			onResult: () => {
+				if (actionName === 'save_profile' || actionName === 'auto_calibrate') {
+					auxIsGasOverride = null;
 				}
-			};
-		};
+			},
+			onFinally: () => {
+				busyAction = null;
+			}
+		});
 	}
 
 	type BackfillStatus = {
@@ -127,6 +144,7 @@
 					const msg = err instanceof Error ? err.message : 'Backfill failed.';
 					backfill.state = 'error';
 					backfill.message = `Stopped at ${chunk.startDate}..${chunk.endDate}: ${msg}`;
+					toasts.error(backfill.message, { key: 'ecobee-backfill' });
 					notify('Ecobee backfill stopped', backfill.message);
 					if (backfill.synced > 0) {
 						await invalidateAll();
@@ -141,6 +159,7 @@
 			}
 			backfill.state = 'done';
 			backfill.message = `Backfill complete: ${backfill.synced} intervals saved across ${backfill.total} chunks.`;
+			toasts.success(backfill.message, { key: 'ecobee-backfill' });
 			notify('Ecobee backfill complete', backfill.message);
 			await invalidateAll();
 		} finally {
@@ -187,10 +206,10 @@
 		</section>
 	{:else}
 		{#if form?.error}
-			<div role="alert" class="gw-alert gw-alert-danger">{form.error}</div>
+			<div class="gw-alert gw-alert-danger">{form.error}</div>
 		{/if}
 		{#if form?.message}
-			<div role="status" aria-live="polite" class="gw-alert gw-alert-ok">{form.message}</div>
+			<div class="gw-alert gw-alert-ok">{form.message}</div>
 		{/if}
 
 		<!-- KPI Summary Strip -->
@@ -474,9 +493,15 @@
 							<button
 								type="submit"
 								disabled={busyAction === 'auto_calibrate'}
+								aria-busy={busyAction === 'auto_calibrate'}
 								class="gw-btn gw-btn-primary gw-btn-sm"
 							>
-								{busyAction === 'auto_calibrate' ? 'Calibrating…' : 'Auto-Calibrate from Tesla'}
+								{#if busyAction === 'auto_calibrate'}
+									<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+									<span>Calibrating…</span>
+								{:else}
+									Auto-Calibrate from Tesla
+								{/if}
 							</button>
 						</form>
 					{/if}
@@ -627,9 +652,15 @@
 						<button
 							type="submit"
 							disabled={busyAction === 'save_profile'}
+							aria-busy={busyAction === 'save_profile'}
 							class="gw-btn gw-btn-primary"
 						>
-							{busyAction === 'save_profile' ? 'Saving…' : 'Save Profile & Recalculate kWh'}
+							{#if busyAction === 'save_profile'}
+								<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+								<span>Saving…</span>
+							{:else}
+								Save Profile &amp; Recalculate kWh
+							{/if}
 						</button>
 					</form>
 				</div>

@@ -1,7 +1,13 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import { enhanceWithToast } from '#lib/formFeedback.ts';
+	import { useToasts } from '#lib/toast.svelte.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	const toasts = useToasts();
+	let isSubmitting = $state(false);
 
 	let products = $derived(data.item?.response ?? []);
 	let selectedSiteIds = $derived(new Set(data.selectedSiteIds ?? []));
@@ -41,7 +47,7 @@
 	</header>
 
 	{#if form?.error || data.error}
-		<div role="alert" class="gw-alert gw-alert-danger">
+		<div role={data.error && !form?.error ? 'alert' : undefined} class="gw-alert gw-alert-danger">
 			<div>
 				<div class="font-semibold">Unable to load or save Tesla sites</div>
 				<p class="mt-0.5 text-xs text-[var(--color-ink-muted)]">{form?.error || data.error}</p>
@@ -93,7 +99,18 @@
 		</section>
 	{/if}
 
-	<form method="POST" class="gw-panel">
+	<form
+		method="POST"
+		use:enhance={enhanceWithToast({
+			toasts,
+			key: 'tesla-sites-save',
+			pendingMessage: 'Saving selected Tesla sites…',
+			redirectMessage: 'Tesla energy sites saved.',
+			onStart: () => (isSubmitting = true),
+			onFinally: () => (isSubmitting = false)
+		})}
+		class="gw-panel"
+	>
 		<div class="gw-panel-header">
 			<div>
 				<h2 class="gw-h2">Available Energy Sites</h2>
@@ -102,8 +119,18 @@
 				</p>
 			</div>
 			{#if siteCount > 0}
-				<button type="submit" disabled={activeSelectedCount === 0} class="gw-btn gw-btn-primary">
-					Save Selected Sites ({activeSelectedCount})
+				<button
+					type="submit"
+					disabled={activeSelectedCount === 0 || isSubmitting}
+					aria-busy={isSubmitting}
+					class="gw-btn gw-btn-primary"
+				>
+					{#if isSubmitting}
+						<progress class="gw-spinner gw-spinner-sm" aria-hidden="true"></progress>
+						<span>Saving…</span>
+					{:else}
+						Save Selected Sites ({activeSelectedCount})
+					{/if}
 				</button>
 			{/if}
 		</div>
