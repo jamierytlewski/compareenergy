@@ -147,10 +147,9 @@
 					<h3 class="gw-h3">Full-History 4-Way Reconciliation</h3>
 					<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
 						Reconcile all stored intervals (<code class="gw-mono">7D</code>,
-						<code class="gw-mono">30D</code>,
-						<code class="gw-mono">90D</code>, <code class="gw-mono">YTD</code>,
-						<code class="gw-mono">All Time</code>, or custom ranges) across Enphase, Tesla CT,
-						UtilityAPI, and Ecobee in your local timezone.
+						<code class="gw-mono">30D</code>, <code class="gw-mono">90D</code>,
+						<code class="gw-mono">YTD</code>, <code class="gw-mono">All Time</code>, or custom
+						ranges) across Enphase, Tesla CT, UtilityAPI, and Ecobee in your local timezone.
 					</p>
 				</div>
 
@@ -174,8 +173,8 @@
 					<h3 class="gw-h3">Ask Energy AI, TRMNL &amp; Bun TUI</h3>
 					<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
 						Query your full D1 telemetry in plain language (<code class="gw-mono">⌘K</code>), power
-						TRMNL e-ink displays, and issue scoped <code class="gw-mono">ce_...</code> bearer tokens for
-						the terminal UI.
+						TRMNL e-ink displays, and issue scoped <code class="gw-mono">ce_...</code> bearer tokens
+						for the terminal UI.
 					</p>
 				</div>
 			</div>
@@ -311,10 +310,10 @@
 				</div>
 				<p class="gw-kpi-meta">
 					{#if summary && summary.solar.sharedDays > 0}
-						Enphase {summary.solar.totalEnphaseKwh} vs Tesla CT {summary.solar.totalTeslaKwh} ({summary
-							.solar.pctDiff > 0
-							? '+'
-							: ''}{summary.solar.pctDiff}%)
+						Enphase {summary.solar.totalEnphaseKwh} vs Tesla CT
+						{summary.solar.totalTeslaKwh} ({summary.solar.pctDiff > 0 ? '+' : ''}{
+							summary.solar.pctDiff
+						}%)
 					{:else}
 						Sync Enphase or Tesla solar intervals
 					{/if}
@@ -331,11 +330,11 @@
 				</div>
 				<p class="gw-kpi-meta">
 					{#if summary}
-						Exported {formatKwh(
-							summary.grid.totalUtilityRevKwh || summary.grid.totalTeslaExportKwh
-						)}
+						Exported
+						{formatKwh(summary.grid.totalUtilityRevKwh || summary.grid.totalTeslaExportKwh)}
 						{#if summary.grid.sharedImportDays > 0}
-							· Meter Δ {summary.grid.importDeltaKwh > 0 ? '+' : ''}{summary.grid.importDeltaKwh} kWh
+							· Meter Δ {summary.grid.importDeltaKwh > 0 ? '+' : ''}{summary.grid.importDeltaKwh}
+							kWh
 						{/if}
 					{:else}
 						No {activeRangeMeta.label.toLowerCase()} grid telemetry
@@ -406,9 +405,9 @@
 									Solar, grid meter, battery arbitrage, and Ecobee HVAC charts.
 								</p>
 							</div>
-							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true"
-								>&rarr;</span
-							>
+							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true">
+								&rarr;
+							</span>
 						</a>
 
 						<a
@@ -420,13 +419,13 @@
 									Utility Bills &amp; R2 Archive
 								</div>
 								<p class="mt-0.5 text-xs text-[var(--color-ink-muted)]">
-									Parse TOU PDFs ({overview?.dateRanges.bills.count ?? 0} bills stored) and inspect line
-									items.
+									Parse TOU PDFs ({overview?.dateRanges.bills.count ?? 0} bills stored) and inspect
+									line items.
 								</p>
 							</div>
-							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true"
-								>&rarr;</span
-							>
+							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true">
+								&rarr;
+							</span>
 						</a>
 
 						<a
@@ -441,9 +440,9 @@
 									Break-even curve, seasonal TOU uplift, and counterfactual comparison.
 								</p>
 							</div>
-							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true"
-								>&rarr;</span
-							>
+							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true">
+								&rarr;
+							</span>
 						</a>
 					</div>
 
@@ -458,9 +457,9 @@
 									Stream Powerwall energy intervals and backfill history via SSE.
 								</p>
 							</div>
-							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true"
-								>&rarr;</span
-							>
+							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true">
+								&rarr;
+							</span>
 						</a>
 
 						<a
@@ -475,9 +474,9 @@
 									Benchmark microinverter production against main-panel CT readings.
 								</p>
 							</div>
-							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true"
-								>&rarr;</span
-							>
+							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true">
+								&rarr;
+							</span>
 						</a>
 
 						<a
@@ -492,9 +491,9 @@
 									Manage UtilityAPI, Ecobee, TRMNL displays, theme mode, and TUI tokens.
 								</p>
 							</div>
-							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true"
-								>&rarr;</span
-							>
+							<span class="font-mono text-xs text-[var(--color-accent-text)]" aria-hidden="true">
+								&rarr;
+							</span>
 						</a>
 					</div>
 				</div>
@@ -525,7 +524,7 @@
 					</div>
 
 					{#if overview?.latestDaySnapshot}
-						{@const snap = overview.latestDaySnapshot}
+						{const snap = $derived(overview.latestDaySnapshot)}
 						<div
 							class="rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3 text-xs"
 						>

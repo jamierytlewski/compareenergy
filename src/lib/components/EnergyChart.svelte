@@ -54,8 +54,7 @@
 				<span class="inline-block h-2.5 w-2.5 rounded-full" style:background={item.color}></span>
 				{item.label}
 				<span class="text-[var(--color-ink-muted)]">
-					({item.rows.filter((row) => isRecordedValue(item.value(row))).length}
-					{countLabel})
+					({item.rows.filter((row) => isRecordedValue(item.value(row))).length} {countLabel})
 				</span>
 			</button>
 		{/each}

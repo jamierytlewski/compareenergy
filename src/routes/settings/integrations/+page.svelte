@@ -56,8 +56,9 @@
 			<h1 class="gw-h1">Integrations &amp; Preferences</h1>
 			<p class="gw-subtitle">
 				{#if primarySite}
-					Site <strong class="text-[var(--color-ink)]">{primarySite.name}</strong>
-					({primarySite.timezone}) ·
+					Site <strong class="text-[var(--color-ink)]">{primarySite.name}</strong> ({
+						primarySite.timezone
+					}) ·
 				{/if}
 				Connect meter sources, TRMNL displays, theme preference, and CLI tokens.
 			</p>
@@ -82,8 +83,8 @@
 				<span class="gw-badge gw-badge-grid">Show Once</span>
 			</div>
 			<p class="text-xs text-[var(--color-ink-muted)]">
-				Copy this token now for <code class="gw-mono">COMPARE_ENERGY_TOKEN</code> or your TRMNL Recipe
-				Authorization header. It cannot be shown again.
+				Copy this token now for <code class="gw-mono">COMPARE_ENERGY_TOKEN</code> or your TRMNL
+				Recipe Authorization header. It cannot be shown again.
 			</p>
 			<div class="flex flex-wrap items-center gap-2">
 				<code
@@ -112,9 +113,7 @@
 					(Dark).
 				</p>
 			</div>
-			<span class="gw-badge gw-badge-grid capitalize">
-				Active: {theme.resolved}
-			</span>
+			<span class="gw-badge gw-badge-grid capitalize">Active: {theme.resolved}</span>
 		</div>
 		<div class="gw-panel-body flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 			<div class="gw-segmented" role="group" aria-label="Color scheme preference">
@@ -307,23 +306,25 @@
 			<form
 				method="POST"
 				action="?/create_token"
-				use:enhance={enhanceWithToast({
-					toasts,
-					key: 'integrations-create-token',
-					pendingMessage: 'Generating API token…',
-					reset: true,
-					successMessage: (resultData) =>
-						typeof resultData.message === 'string'
-							? resultData.message
-							: 'API token created. Copy it from the banner at the top of the page.',
-					onStart: () => (busyAction = 'create_token'),
-					onResult: (result) => {
-						if (result.type === 'success') {
-							tokenName = '';
-						}
-					},
-					onFinally: () => (busyAction = null)
-				})}
+				{@attach enhance(
+					enhanceWithToast({
+						toasts,
+						key: 'integrations-create-token',
+						pendingMessage: 'Generating API token…',
+						reset: true,
+						successMessage: (resultData) =>
+							typeof resultData.message === 'string'
+								? resultData.message
+								: 'API token created. Copy it from the banner at the top of the page.',
+						onStart: () => (busyAction = 'create_token'),
+						onResult: (result) => {
+							if (result.type === 'success') {
+								tokenName = '';
+							}
+						},
+						onFinally: () => (busyAction = null)
+					})
+				)}
 				class="flex flex-col gap-3 sm:flex-row"
 			>
 				<label for="api-token-name" class="sr-only">API token name</label>
@@ -377,15 +378,17 @@
 										<form
 											method="POST"
 											action="?/revoke_token"
-											use:enhance={enhanceWithToast({
-												toasts,
-												key: `integrations-revoke-${token.id}`,
-												pendingMessage: `Revoking token ${token.name}…`,
-												onStart: () => (busyTokenId = token.id),
-												onFinally: () => {
-													if (busyTokenId === token.id) busyTokenId = null;
-												}
-											})}
+											{@attach enhance(
+												enhanceWithToast({
+													toasts,
+													key: `integrations-revoke-${token.id}`,
+													pendingMessage: `Revoking token ${token.name}…`,
+													onStart: () => (busyTokenId = token.id),
+													onFinally: () => {
+														if (busyTokenId === token.id) busyTokenId = null;
+													}
+												})
+											)}
 											class="inline"
 										>
 											<input type="hidden" name="token_id" value={token.id} />

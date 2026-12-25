@@ -219,7 +219,7 @@
 
 				<nav aria-label="Primary" class="hidden items-center gap-1 md:flex">
 					{#each navItems as item (item.href)}
-						{@const active = isNavActive(item.href)}
+						{const active = $derived(isNavActive(item.href))}
 						<a
 							href={item.href}
 							aria-current={active ? 'page' : undefined}
@@ -243,12 +243,14 @@
 				<button
 					type="button"
 					onclick={() => theme.toggleTheme()}
-					aria-label={theme.resolved === 'dark'
-						? 'Light mode — switch to light theme'
-						: 'Dark mode — switch to dark theme'}
-					title={theme.resolved === 'dark'
-						? 'Light mode (Daylight Blueprint)'
-						: 'Dark mode (The Grid)'}
+					aria-label={
+						theme.resolved === 'dark'
+							? 'Light mode — switch to light theme'
+							: 'Dark mode — switch to dark theme'
+					}
+					title={
+						theme.resolved === 'dark' ? 'Light mode (Daylight Blueprint)' : 'Dark mode (The Grid)'
+					}
 					class="gw-btn gw-btn-secondary gw-btn-sm"
 				>
 					{#if theme.resolved === 'dark'}
@@ -443,7 +445,7 @@
 
 		<nav aria-label="Mobile" class="flex-1 space-y-1 p-4">
 			{#each navItems as item (item.href)}
-				{@const active = isNavActive(item.href)}
+				{const active = $derived(isNavActive(item.href))}
 				<a
 					href={item.href}
 					onclick={closeMobileNav}
@@ -500,7 +502,7 @@
 					</button>
 				</div>
 			{:else}
-				<a href="/login" onclick={closeMobileNav} class="gw-btn gw-btn-primary w-full"> Sign In </a>
+				<a href="/login" onclick={closeMobileNav} class="gw-btn gw-btn-primary w-full">Sign In</a>
 			{/if}
 		</div>
 	</dialog>

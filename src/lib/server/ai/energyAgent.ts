@@ -1,5 +1,6 @@
 import {
 	GoogleGenAI,
+	ThinkingLevel,
 	Type,
 	createPartFromFunctionResponse,
 	type Content,
@@ -36,6 +37,7 @@ import { logError } from '../log';
 import { getOrCreateDefaultSite, type EnergyProvider } from '../sites';
 import { formatDateInTimeZone, toSiteLocalDate } from '../timezone';
 
+const GEMINI_MODEL = 'gemini-4-hydrogen';
 const MAX_TOOL_SPAN_DAYS = 366;
 const MAX_GEMINI_UNIQUE_TOOL_EXECUTIONS = 6;
 const MAX_TOOL_RESULT_CHARS = 24_000;
@@ -1189,13 +1191,12 @@ async function runGeminiAgent(
 
 	for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
 		const response = await ai.models.generateContent({
-			model: 'gemini-3.8-flash',
+			model: GEMINI_MODEL,
 			contents,
 			config: {
 				systemInstruction,
 				tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-				temperature: 0.2,
-				maxOutputTokens: 1536
+				thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM }
 			}
 		});
 
@@ -1213,13 +1214,28 @@ async function runGeminiAgent(
 		}
 
 		const calls = rawCalls.slice(0, 5);
-		const modelContent =
-			rawCalls.length <= 5 && response.candidates?.[0]?.content
-				? response.candidates[0].content
+		const candidateContent = response.candidates?.[0]?.content;
+		const modelContent: Content = candidateContent
+			? rawCalls.length <= 5
+				? candidateContent
 				: {
-						role: 'model',
-						parts: calls.map((fc) => ({ functionCall: fc }))
-					};
+						...candidateContent,
+						parts: (() => {
+							let keptCalls = 0;
+							return (candidateContent.parts ?? []).filter((part) => {
+								if (!part.functionCall) return true;
+								if (keptCalls < 5) {
+									keptCalls++;
+									return true;
+								}
+								return false;
+							});
+						})()
+					}
+			: {
+					role: 'model',
+					parts: calls.map((fc) => ({ functionCall: fc }))
+				};
 		contents.push(modelContent);
 
 		const responseParts: Part[] = await Promise.all(
@@ -1283,12 +1299,11 @@ async function runGeminiAgent(
 		]
 	});
 	const finalResponse = await ai.models.generateContent({
-		model: 'gemini-3.8-flash',
+		model: GEMINI_MODEL,
 		contents,
 		config: {
 			systemInstruction,
-			temperature: 0.2,
-			maxOutputTokens: 1536
+			thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM }
 		}
 	});
 
@@ -1405,7 +1420,7 @@ Return ONLY valid JSON: {"tools":[{"name":"...","args":{...}}]}`;
 
 /**
  * Answers natural-language energy questions over the user's strictly scoped D1 telemetry.
- * Uses Google Gemini (`gemini-3.8-flash`) with multi-step function calling when `geminiApiKey`
+ * Uses Google Gemini (`gemini-4-hydrogen`) with multi-step function calling when `geminiApiKey`
  * is provided, and falls back to Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`).
  */
 export async function askEnergyAgent(

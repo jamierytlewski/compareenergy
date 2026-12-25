@@ -17,9 +17,10 @@ export function canTransitionDisplay(): boolean {
 	const probe = document.createElement('div');
 	probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
 	document.body.appendChild(probe);
-	getComputedStyle(probe).display;
+	const beforeHide = getComputedStyle(probe).display;
 	probe.style.display = 'none';
-	cachedDisplayTransitionSupport = getComputedStyle(probe).display === 'block';
+	cachedDisplayTransitionSupport =
+		beforeHide === 'block' && getComputedStyle(probe).display === 'block';
 	probe.remove();
 	return cachedDisplayTransitionSupport;
 }

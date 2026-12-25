@@ -106,21 +106,23 @@
 			<div class="gw-panel-body space-y-4">
 				<p class="text-sm text-[var(--color-ink-muted)]">
 					Link TRMNL display <code class="gw-mono">{data.pendingClaim.uuid}</code> to your
-					CompareEnergy account (<span class="font-medium text-[var(--color-ink)]"
-						>{data.signedInEmail}</span
-					>).
+					CompareEnergy account (<span class="font-medium text-[var(--color-ink)]">
+						{data.signedInEmail}
+					</span>).
 				</p>
 				<form
 					method="POST"
 					action="?/claim_device"
-					use:enhance={enhanceWithToast({
-						toasts,
-						key: 'trmnl-claim-device',
-						pendingMessage: 'Claiming TRMNL display…',
-						redirectMessage: 'TRMNL display claimed and linked to your account.',
-						onStart: () => (busyAction = 'claim_device'),
-						onFinally: () => (busyAction = null)
-					})}
+					{@attach enhance(
+						enhanceWithToast({
+							toasts,
+							key: 'trmnl-claim-device',
+							pendingMessage: 'Claiming TRMNL display…',
+							redirectMessage: 'TRMNL display claimed and linked to your account.',
+							onStart: () => (busyAction = 'claim_device'),
+							onFinally: () => (busyAction = null)
+						})
+					)}
 					class="flex flex-wrap items-center gap-3"
 				>
 					<input type="hidden" name="uuid" value={data.pendingClaim.uuid} />
@@ -184,7 +186,7 @@
 					<p class="text-sm text-[var(--color-ink-muted)]">
 						Tesla connected, but no Energy Site ID is selected yet.
 					</p>
-					<a href={teslaListUrl} class="gw-btn gw-btn-primary mt-3"> Select Tesla Energy Site </a>
+					<a href={teslaListUrl} class="gw-btn gw-btn-primary mt-3">Select Tesla Energy Site</a>
 				{:else}
 					<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
 						<span class="font-medium text-[var(--color-status-ok)]">
@@ -209,14 +211,16 @@
 				<form
 					method="POST"
 					action={uuid ? `?/save_settings&uuid=${encodeURIComponent(uuid)}` : '?/save_settings'}
-					use:enhance={enhanceWithToast({
-						toasts,
-						key: 'trmnl-save-settings',
-						pendingMessage: 'Saving TRMNL display settings…',
-						reset: false,
-						onStart: () => (busyAction = 'save_settings'),
-						onFinally: () => (busyAction = null)
-					})}
+					{@attach enhance(
+						enhanceWithToast({
+							toasts,
+							key: 'trmnl-save-settings',
+							pendingMessage: 'Saving TRMNL display settings…',
+							reset: false,
+							onStart: () => (busyAction = 'save_settings'),
+							onFinally: () => (busyAction = null)
+						})
+					)}
 					class="space-y-5"
 				>
 					<input type="hidden" name="uuid" value={uuid ?? ''} />
@@ -291,7 +295,8 @@
 		<div class="gw-panel-body space-y-3">
 			<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
 				Point a TRMNL Private Plugin or Recipe Polling URL at your CompareEnergy instance and
-				authenticate with a <code class="gw-mono">ce_...</code> Bearer token generated in Integrations:
+				authenticate with a <code class="gw-mono">ce_...</code> Bearer token generated in
+				Integrations:
 			</p>
 			<div
 				class="space-y-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-3 font-mono text-xs text-[var(--color-ink)]"
@@ -301,7 +306,8 @@
 					{recipeEndpoint}?range=7d
 				</div>
 				<div>
-					<span class="text-[var(--color-accent-text)]">Authorization:</span> Bearer ce_&lt;your_api_token&gt;
+					<span class="text-[var(--color-accent-text)]">Authorization:</span> Bearer
+					ce_&lt;your_api_token&gt;
 				</div>
 			</div>
 			<div>

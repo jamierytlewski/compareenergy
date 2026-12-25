@@ -1,3 +1,4 @@
+import { ThinkingLevel } from '@google/genai';
 import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
@@ -611,6 +612,14 @@ describe('energyAgent', () => {
 
 		expect(googleGenAiConstructorMock).toHaveBeenCalledWith({ apiKey: 'test-gemini-key' });
 		expect(generateContentMock).toHaveBeenCalledTimes(2);
+		for (const call of generateContentMock.mock.calls) {
+			expect(call[0].model).toBe('gemini-4-hydrogen');
+			expect(call[0].config.temperature).toBeUndefined();
+			expect(call[0].config.maxOutputTokens).toBeUndefined();
+			expect(call[0].config.thinkingConfig).toEqual({
+				thinkingLevel: ThinkingLevel.MEDIUM
+			});
+		}
 		expect(result.provider).toBe('gemini');
 		expect(result.toolsUsed).toEqual(['compareEnergySources', 'getHvacInsights']);
 		expect(result.answer).toContain('60.0 kWh');
@@ -767,14 +776,27 @@ describe('energyAgent', () => {
 		expect(contextMsg).toContain('"findTopEnergyDays":');
 		expect(contextMsg).toContain('"findTopEnergyDays_2":');
 
-		// Gemini capping at 5 calls per turn
+		// Gemini capping at 5 calls per turn while preserving thought parts/signatures
 		const sevenCalls = Array.from({ length: 7 }, (_, i) => ({
 			id: `c_${i}`,
 			name: 'getSiteOverview',
 			args: {}
 		}));
 		generateContentMock
-			.mockResolvedValueOnce({ functionCalls: sevenCalls })
+			.mockResolvedValueOnce({
+				functionCalls: sevenCalls,
+				candidates: [
+					{
+						content: {
+							role: 'model',
+							parts: [
+								{ thought: true, text: 'Need overview.', thoughtSignature: 'sig_1' },
+								...sevenCalls.map((fc) => ({ functionCall: fc }))
+							]
+						}
+					}
+				]
+			})
 			.mockResolvedValueOnce({ text: 'Capped answer.' });
 
 		const gemRes = await askEnergyAgent(db, userContext, 'Overview please', [], {
@@ -783,8 +805,17 @@ describe('energyAgent', () => {
 		});
 		expect(gemRes.answer).toBe('Capped answer.');
 		const turn2Contents = generateContentMock.mock.calls[1][0].contents as Array<{
-			parts: unknown[];
+			role: string;
+			parts: Array<{ thought?: boolean; thoughtSignature?: string; functionCall?: unknown }>;
 		}>;
+		const cappedModelTurn = turn2Contents[turn2Contents.length - 2];
+		expect(cappedModelTurn.role).toBe('model');
+		expect(cappedModelTurn.parts[0]).toEqual({
+			thought: true,
+			text: 'Need overview.',
+			thoughtSignature: 'sig_1'
+		});
+		expect(cappedModelTurn.parts.filter((p) => p.functionCall)).toHaveLength(5);
 		expect(turn2Contents[turn2Contents.length - 1].parts).toHaveLength(5);
 	});
 });

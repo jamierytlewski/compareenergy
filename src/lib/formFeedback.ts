@@ -30,7 +30,7 @@ function resolveText(
 }
 
 /**
- * SvelteKit `use:enhance` wrapper that provides immediate pending feedback
+ * SvelteKit `{@attach enhance(...)}` wrapper that provides immediate pending feedback
  * and replaces the pending toast in-place with a persistent result toast.
  */
 export function enhanceWithToast(options: FormFeedbackOptions): SubmitFunction {

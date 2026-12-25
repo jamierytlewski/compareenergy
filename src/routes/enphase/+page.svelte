@@ -463,7 +463,8 @@
 								{data.coverage.dayCount.toLocaleString()} days &middot;
 								{(data.coverage.totalProductionWh / 1000).toLocaleString(undefined, {
 									maximumFractionDigits: 1
-								})} kWh
+								})}
+								kWh
 							</dd>
 						{:else}
 							<dd class="mt-0.5 text-sm text-[var(--color-ink-muted)]">No history stored yet</dd>
@@ -485,14 +486,16 @@
 					<form
 						method="POST"
 						action="?/select_system"
-						use:enhance={enhanceWithToast({
-							toasts,
-							key: 'enphase-select-system',
-							pendingMessage: 'Saving Enphase system selection…',
-							reset: false,
-							onStart: () => (busyAction = 'select_system'),
-							onFinally: () => (busyAction = null)
-						})}
+						{@attach enhance(
+							enhanceWithToast({
+								toasts,
+								key: 'enphase-select-system',
+								pendingMessage: 'Saving Enphase system selection…',
+								reset: false,
+								onStart: () => (busyAction = 'select_system'),
+								onFinally: () => (busyAction = null)
+							})
+						)}
 						class="flex flex-wrap items-center gap-3"
 					>
 						<label for="system_select" class="text-xs font-semibold text-[var(--color-ink-muted)]">
@@ -541,13 +544,15 @@
 						<form
 							method="POST"
 							action="?/sync_today"
-							use:enhance={enhanceWithToast({
-								toasts,
-								key: 'enphase-sync-today',
-								pendingMessage: "Syncing today's Enphase production…",
-								onStart: () => (busyAction = 'sync_today'),
-								onFinally: () => (busyAction = null)
-							})}
+							{@attach enhance(
+								enhanceWithToast({
+									toasts,
+									key: 'enphase-sync-today',
+									pendingMessage: "Syncing today's Enphase production…",
+									onStart: () => (busyAction = 'sync_today'),
+									onFinally: () => (busyAction = null)
+								})
+							)}
 						>
 							<button
 								type="submit"
@@ -666,9 +671,11 @@
 										<progress class="w-full" value={backfill.done} max={backfill.total}></progress>
 									{/if}
 									<div
-										class={backfill.state === 'error'
-											? 'text-[var(--color-status-danger)]'
-											: 'text-[var(--color-ink-muted)]'}
+										class={
+											backfill.state === 'error'
+												? 'text-[var(--color-status-danger)]'
+												: 'text-[var(--color-ink-muted)]'
+										}
 									>
 										{backfill.message}
 										{#if backfill.state === 'running' && backfill.synced > 0}
@@ -703,13 +710,15 @@
 					<form
 						method="POST"
 						action="?/disconnect"
-						use:enhance={enhanceWithToast({
-							toasts,
-							key: 'enphase-disconnect',
-							pendingMessage: 'Disconnecting Enphase…',
-							onStart: () => (busyAction = 'disconnect'),
-							onFinally: () => (busyAction = null)
-						})}
+						{@attach enhance(
+							enhanceWithToast({
+								toasts,
+								key: 'enphase-disconnect',
+								pendingMessage: 'Disconnecting Enphase…',
+								onStart: () => (busyAction = 'disconnect'),
+								onFinally: () => (busyAction = null)
+							})
+						)}
 					>
 						<button
 							type="submit"
@@ -757,9 +766,9 @@
 					<p class="text-[var(--color-ink-muted)]">
 						The Enphase developer portal does not pre-register redirect URIs; instead CompareEnergy
 						passes <code class="gw-mono">{data.redirectUri}</code> directly. If using the default
-						Enphase confirmation page (<code class="gw-mono"
-							>https://api.enphaseenergy.com/oauth/redirect_uri?code=...</code
-						>), copy the code and paste it manually.
+						Enphase confirmation page (<code class="gw-mono">
+							https://api.enphaseenergy.com/oauth/redirect_uri?code=...
+						</code>), copy the code and paste it manually.
 					</p>
 				</div>
 
@@ -767,14 +776,16 @@
 					<form
 						method="POST"
 						action="?/manual_code"
-						use:enhance={enhanceWithToast({
-							toasts,
-							key: 'enphase-manual-code',
-							pendingMessage: 'Exchanging Enphase authorization code…',
-							redirectMessage: 'Enphase account connected.',
-							onStart: () => (busyAction = 'manual_code'),
-							onFinally: () => (busyAction = null)
-						})}
+						{@attach enhance(
+							enhanceWithToast({
+								toasts,
+								key: 'enphase-manual-code',
+								pendingMessage: 'Exchanging Enphase authorization code…',
+								redirectMessage: 'Enphase account connected.',
+								onStart: () => (busyAction = 'manual_code'),
+								onFinally: () => (busyAction = null)
+							})
+						)}
 						class="space-y-4 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-4"
 					>
 						<h3 class="gw-h3">Manual Authorization Code Exchange</h3>
@@ -845,14 +856,14 @@
 
 			<ul class="list-disc space-y-1 pl-5 text-xs text-[var(--color-ink-muted)]">
 				<li>
-					<strong>45-Minute Throttle Protection:</strong> Prevents duplicate calls if TRMNL polls more
-					frequently.
+					<strong>45-Minute Throttle Protection:</strong> Prevents duplicate calls if TRMNL polls
+					more frequently.
 				</li>
 				<li>
 					<strong>First-Date Forward Backfill:</strong> Discovers your system&rsquo;s first
 					operational date and walks chronologically forward to today in &le;365-day
-					<code class="gw-mono">energy_lifetime</code> chunks with automatic &le;10 req/min rate-limit
-					pacing.
+					<code class="gw-mono">energy_lifetime</code> chunks with automatic &le;10 req/min
+					rate-limit pacing.
 				</li>
 			</ul>
 		</div>

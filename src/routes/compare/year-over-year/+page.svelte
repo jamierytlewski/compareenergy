@@ -85,7 +85,7 @@
 			</div>
 		</section>
 	{:else if data.comparison}
-		{@const comp = data.comparison}
+		{const comp = $derived(data.comparison)}
 		<section class="gw-panel">
 			<div class="gw-panel-header"><h2 class="gw-h2">Comparison window</h2></div>
 			<div class="gw-panel-body space-y-4">
@@ -105,7 +105,7 @@
 					<input type="hidden" name="start" value={selectedWindow?.start ?? ''} />
 					<input type="hidden" name="end" value={selectedWindow?.end ?? ''} />
 					<input type="hidden" name="years" value={comp.years} />
-					<button class="gw-btn gw-btn-primary" disabled={!selectedWindow}> Compare month </button>
+					<button class="gw-btn gw-btn-primary" disabled={!selectedWindow}>Compare month</button>
 				</form>
 				<form method="GET" class="flex flex-wrap items-end gap-3">
 					<label class="text-sm">
@@ -172,9 +172,9 @@
 					ariaLabel={`Daily ${activeMetric?.label} by calendar date across years, in ${activeMetric?.unit}`}
 				/>
 				<details>
-					<summary class="cursor-pointer text-sm font-medium"
-						>Daily values — {activeMetric?.label} ({activeMetric?.unit})</summary
-					>
+					<summary class="cursor-pointer text-sm font-medium">
+						Daily values — {activeMetric?.label} ({activeMetric?.unit})
+					</summary>
 					<div class="mt-3 overflow-x-auto">
 						<table class="w-full text-sm">
 							<thead>
@@ -190,9 +190,9 @@
 									<tr class="border-t border-[var(--color-border)]">
 										<th scope="row" class="p-2 text-left">{day.date.slice(5)}</th>
 										{#each comp.windows as window (window.year)}
-											<td class="p-2 text-right"
-												>{format(window.daily[index].values[metricIndex])}</td
-											>
+											<td class="p-2 text-right">
+												{format(window.daily[index].values[metricIndex])}
+											</td>
 										{/each}
 									</tr>
 								{/each}
@@ -208,9 +208,10 @@
 			<div class="gw-panel-body space-y-4">
 				<p class="text-sm text-[var(--color-ink-muted)]">
 					Totals show recorded days only; outdoor temperature is the mean of daily averages. Each
-					cell shows days with data / days in the window, not interval completeness. Changes show {comp
-						.windows[0].year} minus the historical year using only matching calendar days with data in
-					both years. February 29 is excluded from changes when the other year has no leap day.
+					cell shows days with data / days in the window, not interval completeness. Changes show
+					{comp.windows[0].year} minus the historical year using only matching calendar days with
+					data in both years. February 29 is excluded from changes when the other year has no leap
+					day.
 				</p>
 				<div class="overflow-x-auto">
 					<table class="w-full text-sm">
@@ -231,12 +232,12 @@
 							{#each comp.windows[0].metrics as metric, index (metric.key)}
 								<tr class="border-b border-[var(--color-border)]">
 									<th scope="row" class="p-3 text-left font-medium">
-										{metric.label}<span class="block text-xs text-[var(--color-ink-muted)]"
-											>{metric.unit}</span
-										>
+										{metric.label}<span class="block text-xs text-[var(--color-ink-muted)]">
+											{metric.unit}
+										</span>
 									</th>
 									{#each comp.windows as window (window.year)}
-										{@const result = window.metrics[index]}
+										{const result = $derived(window.metrics[index])}
 										<td class="p-3 text-right align-top">
 											<strong>{format(result.value)}</strong>
 											<span class="block text-xs text-[var(--color-ink-muted)]">
@@ -255,9 +256,9 @@
 														{result.sharedDays} matched days
 													</span>
 												{:else}
-													<span class="block text-xs text-[var(--color-ink-muted)]"
-														>No matching data</span
-													>
+													<span class="block text-xs text-[var(--color-ink-muted)]">
+														No matching data
+													</span>
 												{/if}
 											{/if}
 										</td>

@@ -39,14 +39,16 @@
 			<div class="gw-panel-body">
 				<form
 					method="POST"
-					use:enhance={enhanceWithToast({
-						toasts,
-						key: 'tesla-list-bind',
-						pendingMessage: 'Binding Tesla site to TRMNL display…',
-						redirectMessage: 'Tesla site linked to TRMNL display.',
-						onStart: () => (isSubmitting = true),
-						onFinally: () => (isSubmitting = false)
-					})}
+					{@attach enhance(
+						enhanceWithToast({
+							toasts,
+							key: 'tesla-list-bind',
+							pendingMessage: 'Binding Tesla site to TRMNL display…',
+							redirectMessage: 'Tesla site linked to TRMNL display.',
+							onStart: () => (isSubmitting = true),
+							onFinally: () => (isSubmitting = false)
+						})
+					)}
 					class="space-y-4"
 				>
 					{#if data.uuid}

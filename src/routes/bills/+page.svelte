@@ -608,7 +608,8 @@
 							bind:value={rawInputText}
 							rows="6"
 							placeholder="Paste electric bill text lines here (e.g. 'Summer(Billed 07/31/2026 - 08/30/2026) ... Total Electric $63.71')"
-							class="gw-textarea gw-mono text-xs"></textarea>
+							class="gw-textarea gw-mono text-xs"
+						></textarea>
 					</div>
 					<button
 						type="button"
@@ -625,7 +626,7 @@
 
 	<!-- Editable Parsed Preview Card -->
 	{#if parsedBill}
-		{@const badge = parserBadgeInfo(parserUsed)}
+		{const badge = $derived(parserBadgeInfo(parserUsed))}
 		<section class="gw-panel border-[var(--color-accent-text)]">
 			<div class="gw-panel-header">
 				<div class="space-y-1.5">
@@ -911,7 +912,9 @@
 			<div class="flex flex-wrap items-center gap-2">
 				{#if isHistoryLoading}
 					<span class="gw-badge gw-badge-grid">
-						<span class="gw-route-dot animate-pulse bg-[var(--color-route-grid)]" aria-hidden="true"
+						<span
+							class="gw-route-dot animate-pulse bg-[var(--color-route-grid)]"
+							aria-hidden="true"
 						></span>
 						Syncing
 					</span>
@@ -948,11 +951,14 @@
 					<div class="gw-panel-body space-y-3" aria-hidden="true">
 						{#each [1, 2, 3] as row (row)}
 							<div class="flex animate-pulse gap-3">
-								<span class="h-9 flex-1 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
+								<span
+									class="h-9 flex-1 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
 								></span>
-								<span class="h-9 w-24 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
+								<span
+									class="h-9 w-24 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
 								></span>
-								<span class="h-9 w-28 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
+								<span
+									class="h-9 w-28 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
 								></span>
 							</div>
 						{/each}
@@ -984,9 +990,9 @@
 							</thead>
 							<tbody>
 								{#each bills as bill (bill.id)}
-									{@const pBadge = parserBadgeInfo(bill.parser_used)}
-									{@const rec = reconciliationsByBillId[bill.id]}
-									{@const rBadge = reconciliationBadge(rec?.status)}
+									{const pBadge = $derived(parserBadgeInfo(bill.parser_used))}
+									{const rec = $derived(reconciliationsByBillId[bill.id])}
+									{const rBadge = $derived(reconciliationBadge(rec?.status))}
 									<tr>
 										<th scope="row">
 											<div class="gw-mono text-xs font-semibold text-[var(--color-ink)]">
@@ -1030,7 +1036,8 @@
 												aria-controls={`bill-reconcile-${bill.id}`}
 												aria-label={`${expandedBillId === bill.id ? 'Hide' : 'Inspect'} 4-source check for ${bill.start_date} to ${bill.end_date}`}
 												onclick={() =>
-													(expandedBillId = expandedBillId === bill.id ? null : bill.id)}
+													(expandedBillId = expandedBillId === bill.id ? null : bill.id)
+												}
 												class="gw-btn gw-btn-secondary gw-btn-sm"
 											>
 												<span class={rBadge.classes}>{rBadge.label}</span>
@@ -1148,9 +1155,8 @@
 																	<div class="flex justify-between">
 																		<dt class="text-[var(--color-ink-muted)]">Imp / Exp</dt>
 																		<dd class="gw-mono font-semibold">
-																			{rec.tesla.gridImportKwh.toFixed(1)} / {rec.tesla.gridExportKwh.toFixed(
-																				1
-																			)} kWh
+																			{rec.tesla.gridImportKwh.toFixed(1)} /
+																			{rec.tesla.gridExportKwh.toFixed(1)} kWh
 																		</dd>
 																	</div>
 																	<div class="flex justify-between">
@@ -1244,7 +1250,9 @@
 						class="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-surface-elevated)] px-5 py-4"
 					>
 						<div class="flex items-center gap-3.5">
-							<progress class="gw-spinner shrink-0" aria-label={historyLoadingCopy.title}
+							<progress
+								class="gw-spinner shrink-0"
+								aria-label={historyLoadingCopy.title}
 							></progress>
 							<div class="min-w-0">
 								<p class="font-display text-sm font-semibold text-[var(--color-ink)]">

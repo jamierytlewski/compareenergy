@@ -51,13 +51,11 @@
 			<div>
 				<div class="font-semibold">Unable to load or save Tesla sites</div>
 				<p class="mt-0.5 text-xs text-[var(--color-ink-muted)]">{form?.error || data.error}</p>
-				{#if (form?.error || data.error || '')
-					.toLowerCase()
-					.includes('re-connect') || (form?.error || data.error || '')
-						.toLowerCase()
-						.includes('reconnect') || (form?.error || data.error || '')
-						.toLowerCase()
-						.includes('token')}
+				{#if
+					(form?.error || data.error || '').toLowerCase().includes('re-connect') ||
+					(form?.error || data.error || '').toLowerCase().includes('reconnect') ||
+					(form?.error || data.error || '').toLowerCase().includes('token')
+				}
 					<div class="mt-3">
 						<a href="/tesla/connect" class="gw-btn gw-btn-primary gw-btn-sm">
 							Reconnect Tesla Account
@@ -101,14 +99,16 @@
 
 	<form
 		method="POST"
-		use:enhance={enhanceWithToast({
-			toasts,
-			key: 'tesla-sites-save',
-			pendingMessage: 'Saving selected Tesla sites…',
-			redirectMessage: 'Tesla energy sites saved.',
-			onStart: () => (isSubmitting = true),
-			onFinally: () => (isSubmitting = false)
-		})}
+		{@attach enhance(
+			enhanceWithToast({
+				toasts,
+				key: 'tesla-sites-save',
+				pendingMessage: 'Saving selected Tesla sites…',
+				redirectMessage: 'Tesla energy sites saved.',
+				onStart: () => (isSubmitting = true),
+				onFinally: () => (isSubmitting = false)
+			})
+		)}
 		class="gw-panel"
 	>
 		<div class="gw-panel-header">
@@ -169,8 +169,8 @@
 					</thead>
 					<tbody>
 						{#each products as site, index (site.energy_site_id)}
-							{@const siteId = String(site.energy_site_id)}
-							{@const isLinked = selectedSiteIds.has(siteId)}
+							{const siteId = $derived(String(site.energy_site_id))}
+							{const isLinked = $derived(selectedSiteIds.has(siteId))}
 							<tr>
 								<th scope="row" class="w-12">
 									<div class="inline-flex min-h-8 min-w-8 items-center justify-center">
@@ -181,9 +181,8 @@
 											value={siteId}
 											checked={isSiteSelected(siteId)}
 											onchange={(e) =>
-												(selectionOverrides[siteId] = (
-													e.currentTarget as HTMLInputElement
-												).checked)}
+												(selectionOverrides[siteId] = (e.currentTarget as HTMLInputElement).checked)
+											}
 											aria-label={`Select ${site.site_name || siteId}`}
 											class="h-5 w-5 cursor-pointer"
 										/>

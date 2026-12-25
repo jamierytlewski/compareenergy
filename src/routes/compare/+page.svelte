@@ -157,9 +157,9 @@
 		<div>
 			<h1 class="gw-h1">4-Way Energy Compare Hub</h1>
 			<p class="gw-subtitle">
-				Timezone-aligned cross-check across <strong class="text-[var(--color-ink)]"
-					>Tesla Powerwall</strong
-				>, <strong class="text-[var(--color-ink)]">Enphase v4</strong>,
+				Timezone-aligned cross-check across
+				<strong class="text-[var(--color-ink)]">Tesla Powerwall</strong>,
+				<strong class="text-[var(--color-ink)]">Enphase v4</strong>,
 				<strong class="text-[var(--color-ink)]">UtilityAPI Smart Meter</strong>, and
 				<strong class="text-[var(--color-ink)]">Ecobee HVAC</strong>.
 			</p>
@@ -188,12 +188,20 @@
 			</div>
 		</section>
 	{:else if data.comparison}
-		{@const comp = data.comparison}
+		{const comp = $derived(data.comparison)}
 		<!-- Range Filter & Source Coverage -->
 		<section class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
 			<div class="flex flex-wrap items-center gap-3">
 				<div class="gw-segmented" role="group" aria-label="Comparison range">
-					{#each [{ id: '7d', label: '7D' }, { id: '30d', label: '30D' }, { id: '90d', label: '90D' }, { id: 'year', label: 'YTD' }, { id: 'all', label: 'All' }] as r (r.id)}
+					{#each
+						[
+							{ id: '7d', label: '7D' },
+							{ id: '30d', label: '30D' },
+							{ id: '90d', label: '90D' },
+							{ id: 'year', label: 'YTD' },
+							{ id: 'all', label: 'All' }
+						] as r (r.id)
+					}
 						<button
 							type="button"
 							aria-pressed={comp.range === r.id}
@@ -280,12 +288,14 @@
 					<span class="gw-kpi-unit">kWh</span>
 				</div>
 				<p class="gw-kpi-meta">
-					Enphase <strong class="text-[var(--color-brand-enphase)]"
-						>{comp.summary.solar.totalEnphaseKwh}</strong
-					>
+					Enphase
+					<strong class="text-[var(--color-brand-enphase)]">
+						{comp.summary.solar.totalEnphaseKwh}
+					</strong>
 					· Tesla CT
-					<strong class="text-[var(--color-brand-tesla)]">{comp.summary.solar.totalTeslaKwh}</strong
-					>
+					<strong class="text-[var(--color-brand-tesla)]">
+						{comp.summary.solar.totalTeslaKwh}
+					</strong>
 					({comp.summary.solar.sharedDays} shared days)
 				</p>
 			</div>
@@ -294,8 +304,9 @@
 				<div class="gw-kpi-label">
 					<span>Lens 2 · Grid (UtilityAPI vs Tesla)</span>
 					<span class="gw-badge gw-badge-utilityapi">
-						Import {comp.summary.grid.importPctDiff > 0 ? '+' : ''}{comp.summary.grid
-							.importPctDiff}%
+						Import {comp.summary.grid.importPctDiff > 0 ? '+' : ''}{
+							comp.summary.grid.importPctDiff
+						}%
 					</span>
 				</div>
 				<div class="gw-kpi-value">
@@ -323,9 +334,10 @@
 					{comp.summary.hvac.hvacSharePct}% <span class="gw-kpi-unit">HVAC</span>
 				</div>
 				<p class="gw-kpi-meta">
-					HVAC <strong class="text-[var(--color-brand-ecobee)]"
-						>{comp.summary.hvac.totalEcobeeHvacKwh} kWh</strong
-					>
+					HVAC
+					<strong class="text-[var(--color-brand-ecobee)]">
+						{comp.summary.hvac.totalEcobeeHvacKwh} kWh
+					</strong>
 					· Baseload <strong>{comp.summary.hvac.totalNonHvacBaseloadKwh} kWh</strong> · Total
 					<strong>{comp.summary.hvac.totalHomeLoadKwh} kWh</strong>
 				</p>
@@ -450,11 +462,9 @@
 							<tr>
 								<th
 									scope="col"
-									aria-sort={sortKey === 'date'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'date' ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'
+									}
 								>
 									<button
 										type="button"
@@ -462,19 +472,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>Date</span>
-										<span aria-hidden="true"
-											>{sortKey === 'date' ? (sortDir === 'asc' ? '↑' : '↓') : ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'date' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'enphaseSolarKwh'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'enphaseSolarKwh'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -482,19 +494,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>Enphase</span>
-										<span aria-hidden="true"
-											>{sortKey === 'enphaseSolarKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'enphaseSolarKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'teslaSolarKwh'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'teslaSolarKwh'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -502,19 +516,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>Tesla Solar</span>
-										<span aria-hidden="true"
-											>{sortKey === 'teslaSolarKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'teslaSolarKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'solarDeltaKwh'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'solarDeltaKwh'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -522,19 +538,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>Solar Δ</span>
-										<span aria-hidden="true"
-											>{sortKey === 'solarDeltaKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'solarDeltaKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'utilityFwdKwh'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'utilityFwdKwh'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -542,19 +560,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>Util Fwd</span>
-										<span aria-hidden="true"
-											>{sortKey === 'utilityFwdKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'utilityFwdKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'teslaGridImportKwh'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'teslaGridImportKwh'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -562,23 +582,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>Tesla Imp</span>
-										<span aria-hidden="true"
-											>{sortKey === 'teslaGridImportKwh'
-												? sortDir === 'asc'
-													? '↑'
-													: '↓'
-												: ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'teslaGridImportKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'gridImportDeltaKwh'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'gridImportDeltaKwh'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -586,23 +604,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>Grid Δ</span>
-										<span aria-hidden="true"
-											>{sortKey === 'gridImportDeltaKwh'
-												? sortDir === 'asc'
-													? '↑'
-													: '↓'
-												: ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'gridImportDeltaKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'homeLoadKwh'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'homeLoadKwh'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -610,19 +626,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>Home Load</span>
-										<span aria-hidden="true"
-											>{sortKey === 'homeLoadKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'homeLoadKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'ecobeeHvacKwh'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'ecobeeHvacKwh'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -630,19 +648,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>HVAC kWh</span>
-										<span aria-hidden="true"
-											>{sortKey === 'ecobeeHvacKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'ecobeeHvacKwh' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'hvacSharePct'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'hvacSharePct'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -650,19 +670,21 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>HVAC %</span>
-										<span aria-hidden="true"
-											>{sortKey === 'hvacSharePct' ? (sortDir === 'asc' ? '↑' : '↓') : ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'hvacSharePct' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 								<th
 									scope="col"
 									class="text-right"
-									aria-sort={sortKey === 'avgOutdoorTempF'
-										? sortDir === 'asc'
-											? 'ascending'
-											: 'descending'
-										: 'none'}
+									aria-sort={
+										sortKey === 'avgOutdoorTempF'
+											? sortDir === 'asc'
+												? 'ascending'
+												: 'descending'
+											: 'none'
+									}
 								>
 									<button
 										type="button"
@@ -670,9 +692,9 @@
 										class="inline-flex min-h-8 items-center gap-1 hover:text-[var(--color-ink)]"
 									>
 										<span>Temp</span>
-										<span aria-hidden="true"
-											>{sortKey === 'avgOutdoorTempF' ? (sortDir === 'asc' ? '↑' : '↓') : ''}</span
-										>
+										<span aria-hidden="true">
+											{sortKey === 'avgOutdoorTempF' ? (sortDir === 'asc' ? '↑' : '↓') : ''}
+										</span>
 									</button>
 								</th>
 							</tr>
@@ -696,9 +718,11 @@
 									<td data-label="Solar Δ" class="gw-mono text-right">
 										{#if row.solarDeltaKwh !== null}
 											<span
-												class={row.solarDeltaKwh >= 0
-													? 'text-[var(--color-route-grid)]'
-													: 'text-[var(--color-route-solar)]'}
+												class={
+													row.solarDeltaKwh >= 0
+														? 'text-[var(--color-route-grid)]'
+														: 'text-[var(--color-route-solar)]'
+												}
 											>
 												{row.solarDeltaKwh > 0 ? '+' : ''}{row.solarDeltaKwh}
 											</span>
@@ -721,9 +745,11 @@
 									<td data-label="Grid Δ" class="gw-mono text-right">
 										{#if row.gridImportDeltaKwh !== null}
 											<span
-												class={Math.abs(row.gridImportDeltaKwh) <= 1
-													? 'text-[var(--color-status-ok)]'
-													: 'text-[var(--color-status-warn)]'}
+												class={
+													Math.abs(row.gridImportDeltaKwh) <= 1
+														? 'text-[var(--color-status-ok)]'
+														: 'text-[var(--color-status-warn)]'
+												}
 											>
 												{row.gridImportDeltaKwh > 0 ? '+' : ''}{row.gridImportDeltaKwh}
 											</span>

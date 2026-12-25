@@ -325,8 +325,7 @@
 						stroke="var(--color-route-grid)"
 						stroke-width="2"
 						stroke-dasharray="10 18"
-						class="ce-bus-trace"
-						class:is-paused={isPageHidden}
+						class={['ce-bus-trace', isPageHidden && 'is-paused']}
 					/>
 					<rect
 						x="364"
@@ -361,8 +360,7 @@
 						stroke="var(--color-route-solar)"
 						stroke-width="2"
 						stroke-dasharray="10 22"
-						class="ce-bus-trace ce-bus-trace-slow"
-						class:is-paused={isPageHidden}
+						class={['ce-bus-trace ce-bus-trace-slow', isPageHidden && 'is-paused']}
 					/>
 					<rect
 						x="364"
@@ -397,8 +395,7 @@
 						stroke="var(--color-route-battery)"
 						stroke-width="2"
 						stroke-dasharray="10 20"
-						class="ce-bus-trace"
-						class:is-paused={isPageHidden}
+						class={['ce-bus-trace', isPageHidden && 'is-paused']}
 					/>
 					<rect
 						x="364"
@@ -433,8 +430,7 @@
 						stroke="var(--color-route-hvac)"
 						stroke-width="2"
 						stroke-dasharray="8 24"
-						class="ce-bus-trace ce-bus-trace-slow"
-						class:is-paused={isPageHidden}
+						class={['ce-bus-trace ce-bus-trace-slow', isPageHidden && 'is-paused']}
 					/>
 					<rect
 						x="364"
@@ -466,22 +462,26 @@
 						cx="52"
 						cy="226"
 						r="3.5"
-						fill={isNotFound
-							? 'var(--color-accent-text)'
-							: isAuthLocked
-								? 'var(--color-status-warn)'
-								: 'var(--color-status-danger)'}
+						fill={
+							isNotFound
+								? 'var(--color-accent-text)'
+								: isAuthLocked
+									? 'var(--color-status-warn)'
+									: 'var(--color-status-danger)'
+						}
 					/>
 					<line
 						x1="52"
 						y1="226"
 						x2="178"
 						y2="226"
-						stroke={isNotFound
-							? 'var(--color-accent-text)'
-							: isAuthLocked
-								? 'var(--color-status-warn)'
-								: 'var(--color-status-danger)'}
+						stroke={
+							isNotFound
+								? 'var(--color-accent-text)'
+								: isAuthLocked
+									? 'var(--color-status-warn)'
+									: 'var(--color-status-danger)'
+						}
 						stroke-width="2"
 					/>
 
@@ -500,9 +500,11 @@
 							cy="226"
 							r="4"
 							fill="var(--color-surface)"
-							stroke={breakerPhase === 'faulting'
-								? 'var(--color-status-danger)'
-								: 'var(--color-border-strong)'}
+							stroke={
+								breakerPhase === 'faulting'
+									? 'var(--color-status-danger)'
+									: 'var(--color-border-strong)'
+							}
 							stroke-width="2"
 						/>
 
@@ -512,13 +514,14 @@
 							y1="226"
 							x2="246"
 							y2="226"
-							stroke={breakerPhase === 'faulting'
-								? 'var(--color-status-danger)'
-								: 'var(--color-accent-text)'}
+							stroke={
+								breakerPhase === 'faulting'
+									? 'var(--color-status-danger)'
+									: 'var(--color-accent-text)'
+							}
 							stroke-width="3"
 							stroke-linecap="square"
-							class="ce-knife-arm"
-							class:is-closed={breakerPhase !== 'open'}
+							class={['ce-knife-arm', breakerPhase !== 'open' && 'is-closed']}
 						/>
 
 						{#if breakerPhase === 'faulting'}
@@ -545,9 +548,11 @@
 							x="213"
 							y="256"
 							text-anchor="middle"
-							fill={breakerPhase === 'faulting'
-								? 'var(--color-status-danger)'
-								: 'var(--color-ink-muted)'}
+							fill={
+								breakerPhase === 'faulting'
+									? 'var(--color-status-danger)'
+									: 'var(--color-ink-muted)'
+							}
 							class="font-mono text-[11px] font-semibold"
 						>
 							{breakerPhase === 'open'
@@ -647,9 +652,11 @@
 						y1="226"
 						x2="364"
 						y2="226"
-						stroke={breakerPhase === 'faulting'
-							? 'var(--color-status-danger)'
-							: 'var(--color-border-strong)'}
+						stroke={
+							breakerPhase === 'faulting'
+								? 'var(--color-status-danger)'
+								: 'var(--color-border-strong)'
+						}
 						stroke-width="1.5"
 						stroke-dasharray="4 4"
 					/>
@@ -660,11 +667,13 @@
 						height="30"
 						rx="2"
 						fill="var(--color-surface)"
-						stroke={isNotFound
-							? 'var(--color-border-strong)'
-							: isAuthLocked
-								? 'var(--color-status-warn)'
-								: 'var(--color-status-danger)'}
+						stroke={
+							isNotFound
+								? 'var(--color-border-strong)'
+								: isAuthLocked
+									? 'var(--color-status-warn)'
+									: 'var(--color-status-danger)'
+						}
 						stroke-width="1"
 					/>
 					<text
@@ -806,9 +815,7 @@
 						<div class="gw-alert gw-alert-warn text-xs">
 							Sign in with your CompareEnergy household account to energize this circuit.
 						</div>
-						<a href={loginHref} class="gw-btn gw-btn-primary min-h-11 w-full">
-							Sign In to Unlock
-						</a>
+						<a href={loginHref} class="gw-btn gw-btn-primary min-h-11 w-full">Sign In to Unlock</a>
 					</div>
 				{:else if isRateLimited}
 					<div class="space-y-3">

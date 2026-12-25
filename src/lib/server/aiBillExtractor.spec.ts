@@ -1,3 +1,4 @@
+import { ThinkingLevel } from '@google/genai';
 import { describe, it, expect, vi, beforeEach } from 'vite-plus/test';
 
 const { generateContentMock, googleGenAiConstructorMock } = vi.hoisted(() => ({
@@ -97,7 +98,11 @@ describe('aiBillExtractor', () => {
 
 		expect(googleGenAiConstructorMock).toHaveBeenCalledWith({ apiKey: 'test-gemini-key' });
 		expect(generateContentMock).toHaveBeenCalledTimes(1);
-		expect(generateContentMock.mock.calls[0][0].model).toBe('gemini-3.8-flash');
+		expect(generateContentMock.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
+		expect(generateContentMock.mock.calls[0][0].config.temperature).toBeUndefined();
+		expect(generateContentMock.mock.calls[0][0].config.thinkingConfig).toEqual({
+			thinkingLevel: ThinkingLevel.MEDIUM
+		});
 		expect(result.parserUsed).toBe('gemini');
 		expect(result.bill.season).toBe('Summer');
 		expect(result.bill.start_date).toBe('2026-07-01');

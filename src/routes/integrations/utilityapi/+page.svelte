@@ -109,7 +109,8 @@
 					/utilityapi/webhook
 				</div>
 				<p class="gw-kpi-meta">
-					Token: {data.hasSavedToken
+					Token:
+					{data.hasSavedToken
 						? 'User token saved'
 						: data.hasEnvApiKey
 							? 'Server UTILITY_API_KEY'
@@ -127,29 +128,31 @@
 				</div>
 				<div class="gw-panel-body space-y-4">
 					<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
-						Save your UtilityAPI token (or leave blank to use server <code class="gw-mono"
-							>UTILITY_API_KEY</code
-						>) and select your Consumers Energy meter UID.
+						Save your UtilityAPI token (or leave blank to use server
+						<code class="gw-mono">UTILITY_API_KEY</code>) and select your Consumers Energy meter
+						UID.
 					</p>
 
 					<form
 						method="POST"
 						action="?/save_config"
-						use:enhance={enhanceWithToast({
-							toasts,
-							key: ({ action }) => `utilityapi-${getConfigActionName(action)}`,
-							pendingMessage: ({ action }) =>
-								getConfigActionName(action) === 'discover_meters'
-									? 'Fetching UtilityAPI meters…'
-									: 'Saving UtilityAPI configuration…',
-							reset: false,
-							onStart: ({ action }) => {
-								busyAction = getConfigActionName(action);
-							},
-							onFinally: () => {
-								busyAction = null;
-							}
-						})}
+						{@attach enhance(
+							enhanceWithToast({
+								toasts,
+								key: ({ action }) => `utilityapi-${getConfigActionName(action)}`,
+								pendingMessage: ({ action }) =>
+									getConfigActionName(action) === 'discover_meters'
+										? 'Fetching UtilityAPI meters…'
+										: 'Saving UtilityAPI configuration…',
+								reset: false,
+								onStart: ({ action }) => {
+									busyAction = getConfigActionName(action);
+								},
+								onFinally: () => {
+									busyAction = null;
+								}
+							})
+						)}
 						class="space-y-4"
 					>
 						<div>
@@ -159,11 +162,13 @@
 								name="api_token"
 								type="password"
 								bind:value={apiToken}
-								placeholder={data.hasSavedToken
-									? '•••••••• (saved — leave blank to keep)'
-									: data.hasEnvApiKey
-										? 'Using server UTILITY_API_KEY (optional override)'
-										: 'Paste UtilityAPI bearer token'}
+								placeholder={
+									data.hasSavedToken
+										? '•••••••• (saved — leave blank to keep)'
+										: data.hasEnvApiKey
+											? 'Using server UTILITY_API_KEY (optional override)'
+											: 'Paste UtilityAPI bearer token'
+								}
 								class="gw-input text-sm"
 							/>
 						</div>
@@ -252,13 +257,15 @@
 							<form
 								method="POST"
 								action="?/disconnect"
-								use:enhance={enhanceWithToast({
-									toasts,
-									key: 'utilityapi-disconnect',
-									pendingMessage: 'Disconnecting UtilityAPI…',
-									onStart: () => (busyAction = 'disconnect'),
-									onFinally: () => (busyAction = null)
-								})}
+								{@attach enhance(
+									enhanceWithToast({
+										toasts,
+										key: 'utilityapi-disconnect',
+										pendingMessage: 'Disconnecting UtilityAPI…',
+										onStart: () => (busyAction = 'disconnect'),
+										onFinally: () => (busyAction = null)
+									})
+								)}
 							>
 								<button
 									type="submit"
@@ -289,26 +296,35 @@
 				</div>
 				<div class="gw-panel-body space-y-4">
 					<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
-						Pull paginated smart-meter intervals directly from UtilityAPI (<code class="gw-mono"
-							>order=earliest_first</code
-						>) without waiting for webhooks.
+						Pull paginated smart-meter intervals directly from UtilityAPI (<code class="gw-mono">
+							order=earliest_first
+						</code>) without waiting for webhooks.
 					</p>
 
 					<form
 						method="POST"
 						action="?/backfill"
-						use:enhance={enhanceWithToast({
-							toasts,
-							key: 'utilityapi-backfill',
-							pendingMessage: 'Syncing UtilityAPI intervals…',
-							reset: false,
-							onStart: () => (busyAction = 'backfill'),
-							onFinally: () => (busyAction = null)
-						})}
+						{@attach enhance(
+							enhanceWithToast({
+								toasts,
+								key: 'utilityapi-backfill',
+								pendingMessage: 'Syncing UtilityAPI intervals…',
+								reset: false,
+								onStart: () => (busyAction = 'backfill'),
+								onFinally: () => (busyAction = null)
+							})
+						)}
 						class="space-y-4"
 					>
 						<div class="gw-segmented flex-wrap" role="group" aria-label="Backfill window">
-							{#each [{ id: '30d', label: 'Last 30 Days' }, { id: '90d', label: 'Last 90 Days' }, { id: '365d', label: 'Last 365 Days' }, { id: 'custom', label: 'Custom Range' }] as opt (opt.id)}
+							{#each
+								[
+									{ id: '30d', label: 'Last 30 Days' },
+									{ id: '90d', label: 'Last 90 Days' },
+									{ id: '365d', label: 'Last 365 Days' },
+									{ id: 'custom', label: 'Custom Range' }
+								] as opt (opt.id)
+							}
 								<button
 									type="button"
 									aria-pressed={preset === opt.id}

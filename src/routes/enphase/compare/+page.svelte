@@ -89,7 +89,15 @@
 
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<div class="gw-segmented max-w-full overflow-x-auto" role="group" aria-label="Date window">
-			{#each [{ id: '7d', label: '7 Days' }, { id: '30d', label: '30 Days' }, { id: '90d', label: '90 Days' }, { id: 'year', label: 'Year to Date' }, { id: 'all', label: 'All History' }] as opt (opt.id)}
+			{#each
+				[
+					{ id: '7d', label: '7 Days' },
+					{ id: '30d', label: '30 Days' },
+					{ id: '90d', label: '90 Days' },
+					{ id: 'year', label: 'Year to Date' },
+					{ id: 'all', label: 'All History' }
+				] as opt (opt.id)
+			}
 				<button
 					type="button"
 					aria-pressed={data.range === opt.id}
@@ -197,15 +205,19 @@
 						name="profile"
 						value="day"
 						aria-pressed={data.profile === 'day'}
-						class="gw-segmented-item">Day</button
+						class="gw-segmented-item"
 					>
+						Day
+					</button>
 					<button
 						type="submit"
 						name="profile"
 						value="month"
 						aria-pressed={data.profile === 'month'}
-						class="gw-segmented-item">Month</button
+						class="gw-segmented-item"
 					>
+						Month
+					</button>
 				</form>
 				<form method="GET" class="flex flex-wrap items-center gap-2">
 					<input type="hidden" name="range" value={data.range} />
@@ -262,9 +274,11 @@
 					xLabel="Local time"
 					countLabel="hours"
 					formatX={formatChartHour}
-					ariaLabel={data.profile === 'month'
-						? `Enphase and Tesla average hourly solar production for ${data.profileMonth} in ${data.timezone}`
-						: `Enphase and Tesla hourly solar production for ${data.intervalDate} in ${data.timezone}`}
+					ariaLabel={
+						data.profile === 'month'
+							? `Enphase and Tesla average hourly solar production for ${data.profileMonth} in ${data.timezone}`
+							: `Enphase and Tesla hourly solar production for ${data.intervalDate} in ${data.timezone}`
+					}
 				/>
 				<details class="text-sm">
 					<summary class="cursor-pointer font-semibold text-[var(--color-accent-text)]">
@@ -276,11 +290,13 @@
 								<tr>
 									<th scope="col">Hour starting</th>
 									<th scope="col" class="text-right">Enphase meter (kWh)</th>
-									{#if data.profile === 'month'}<th scope="col" class="text-right">Enphase hours</th
-										>{/if}
+									{#if data.profile === 'month'}
+										<th scope="col" class="text-right">Enphase hours</th>
+									{/if}
 									<th scope="col" class="text-right">Tesla (kWh)</th>
-									{#if data.profile === 'month'}<th scope="col" class="text-right">Tesla hours</th
-										>{/if}
+									{#if data.profile === 'month'}
+										<th scope="col" class="text-right">Tesla hours</th>
+									{/if}
 								</tr>
 							</thead>
 							<tbody>
@@ -290,17 +306,19 @@
 										<td data-label="Enphase meter (kWh)" class="gw-mono text-right">
 											{hour.enphaseKwh === null ? '—' : hour.enphaseKwh.toFixed(3)}
 										</td>
-										{#if data.profile === 'month'}<td
-												data-label="Enphase hours"
-												class="gw-mono text-right">{hour.enphaseSamples}</td
-											>{/if}
+										{#if data.profile === 'month'}
+											<td data-label="Enphase hours" class="gw-mono text-right">
+												{hour.enphaseSamples}
+											</td>
+										{/if}
 										<td data-label="Tesla (kWh)" class="gw-mono text-right">
 											{hour.teslaKwh === null ? '—' : hour.teslaKwh.toFixed(3)}
 										</td>
-										{#if data.profile === 'month'}<td
-												data-label="Tesla hours"
-												class="gw-mono text-right">{hour.teslaSamples}</td
-											>{/if}
+										{#if data.profile === 'month'}
+											<td data-label="Tesla hours" class="gw-mono text-right">
+												{hour.teslaSamples}
+											</td>
+										{/if}
 									</tr>
 								{/each}
 							</tbody>
@@ -309,9 +327,8 @@
 				</details>
 			{:else}
 				<p class="text-sm text-[var(--color-ink-muted)]">
-					No complete hourly production readings are available for this {data.profile === 'month'
-						? 'month'
-						: 'date'}.
+					No complete hourly production readings are available for this
+					{data.profile === 'month' ? 'month' : 'date'}.
 				</p>
 			{/if}
 		</div>

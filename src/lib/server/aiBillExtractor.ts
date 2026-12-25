@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type, type Schema } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type, type Schema } from '@google/genai';
 import type { ParsedBill, ParsedBillCharge } from '../billParser';
 import { logError } from './log';
 import { isValidIsoDate } from './validation';
@@ -17,7 +17,7 @@ export interface ExtractBillWithAiResult {
 	parserUsed: AiBillParserSource;
 }
 
-const GEMINI_MODEL = 'gemini-3.8-flash';
+const GEMINI_MODEL = 'gemini-4-hydrogen';
 
 const BILL_RESPONSE_SCHEMA: Schema = {
 	type: Type.OBJECT,
@@ -383,7 +383,7 @@ export function normalizeExtractedBill(raw: unknown, rawText: string): ParsedBil
 
 /**
  * Extracts structured electric utility bill data from raw text for any utility provider.
- * Uses Google Gemini (`gemini-3.8-flash`) as primary when `geminiApiKey` is set,
+ * Uses Google Gemini (`gemini-4-hydrogen`) as primary when `geminiApiKey` is set,
  * and falls back to Cloudflare Workers AI (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) when available.
  */
 export async function extractBillWithAi(
@@ -407,7 +407,7 @@ export async function extractBillWithAi(
 				config: {
 					responseMimeType: 'application/json',
 					responseSchema: BILL_RESPONSE_SCHEMA,
-					temperature: 0.1
+					thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM }
 				}
 			});
 

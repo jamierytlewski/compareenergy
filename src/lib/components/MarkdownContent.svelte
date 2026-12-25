@@ -54,18 +54,19 @@
 			<div class="ai-markdown-table">
 				<table>
 					<thead>
-						<tr
-							>{#each block.headers as cell, cellIndex (cellIndex)}<th>{@render inline(cell)}</th
-								>{/each}</tr
-						>
+						<tr>
+							{#each block.headers as cell, cellIndex (cellIndex)}
+								<th>{@render inline(cell)}</th>
+							{/each}
+						</tr>
 					</thead>
 					<tbody>
 						{#each block.rows as row, rowIndex (rowIndex)}
-							<tr
-								>{#each row as cell, cellIndex (`${rowIndex}-${cellIndex}`)}<td
-										>{@render inline(cell)}</td
-									>{/each}</tr
-							>
+							<tr>
+								{#each row as cell, cellIndex (`${rowIndex}-${cellIndex}`)}
+									<td>{@render inline(cell)}</td>
+								{/each}
+							</tr>
 						{/each}
 					</tbody>
 				</table>

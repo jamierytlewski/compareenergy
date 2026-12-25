@@ -230,9 +230,11 @@
 			{#each activeController.messages as msg (msg.id)}
 				<div class={msg.role === 'user' ? 'flex justify-end' : 'flex justify-start'}>
 					<div
-						class={msg.role === 'user'
-							? 'max-w-[85%] min-w-0 rounded-[var(--radius-md)] border border-[var(--color-accent)] bg-[var(--color-accent)] px-4 py-2.5 text-sm font-medium [overflow-wrap:anywhere] break-words text-[var(--color-accent-ink)]'
-							: 'max-w-[94%] min-w-0 space-y-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-3 text-sm [overflow-wrap:anywhere] break-words text-[var(--color-ink)]'}
+						class={
+							msg.role === 'user'
+								? 'max-w-[85%] min-w-0 rounded-[var(--radius-md)] border border-[var(--color-accent)] bg-[var(--color-accent)] px-4 py-2.5 text-sm font-medium [overflow-wrap:anywhere] break-words text-[var(--color-accent-ink)]'
+								: 'max-w-[94%] min-w-0 space-y-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-4 py-3 text-sm [overflow-wrap:anywhere] break-words text-[var(--color-ink)]'
+						}
 					>
 						{#if msg.role === 'user'}
 							<p class="whitespace-pre-wrap">{msg.content}</p>
@@ -250,7 +252,7 @@
 												msg.provider === 'gemini' ? 'gw-badge-grid' : 'gw-badge-solar'
 											]}
 										>
-											{msg.provider === 'gemini' ? 'Gemini 3.8 Flash' : 'Workers AI Llama 3.3'}
+											{msg.provider === 'gemini' ? 'Gemini 4 Hydrogen' : 'Workers AI Llama 3.3'}
 										</span>
 									{/if}
 									{#each [...new Set(msg.toolsUsed ?? [])] as tool (tool)}
@@ -271,7 +273,9 @@
 				<div
 					class="inline-flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-subtle)] px-3.5 py-2 text-xs font-medium text-[var(--color-ink-muted)]"
 				>
-					<span class="gw-route-dot animate-pulse bg-[var(--color-accent-text)]" aria-hidden="true"
+					<span
+						class="gw-route-dot animate-pulse bg-[var(--color-accent-text)]"
+						aria-hidden="true"
 					></span>
 					<span>Querying meters &amp; analyzing telemetry...</span>
 				</div>
@@ -322,12 +326,14 @@
 				aria-label="Ask a question about your energy data"
 				bind:value={inputValue}
 				disabled={!isAuthenticated || activeController.isLoading}
-				placeholder={isAuthenticated
-					? 'Ask about solar, grid, HVAC, or payback...'
-					: 'Sign in to ask about your energy data'}
+				placeholder={
+					isAuthenticated
+						? 'Ask about solar, grid, HVAC, or payback...'
+						: 'Sign in to ask about your energy data'
+				}
 				class="gw-input flex-1 text-sm"
 			/>
-			<button type="submit" disabled={!canSend} class="gw-btn gw-btn-primary"> Send </button>
+			<button type="submit" disabled={!canSend} class="gw-btn gw-btn-primary">Send</button>
 		</form>
 	</footer>
 </dialog>

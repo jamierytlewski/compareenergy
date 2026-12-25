@@ -269,15 +269,15 @@
 				<div class="gw-panel-body space-y-5">
 					<p class="text-xs leading-relaxed text-[var(--color-ink-muted)]">
 						Uses Ecobee PIN authorization (<code class="gw-mono">smartRead</code>) and chunked
-						&le;31-day <code class="gw-mono">runtimeReport</code> calls up to 10 years back (Ecobee may
-						have purged older data).
+						&le;31-day <code class="gw-mono">runtimeReport</code> calls up to 10 years back (Ecobee
+						may have purged older data).
 					</p>
 
 					{#if !data.connected}
 						<form
 							method="POST"
 							action="?/request_pin"
-							use:enhance={enhanceAction('request_pin', { reset: false })}
+							{@attach enhance(enhanceAction('request_pin', { reset: false }))}
 							class="space-y-3"
 						>
 							<div>
@@ -287,9 +287,11 @@
 									name="api_key"
 									type="password"
 									bind:value={apiKey}
-									placeholder={data.hasEnvApiKey
-										? 'Using server ECOBEE_API_KEY (optional override)'
-										: 'Paste your Ecobee app API key'}
+									placeholder={
+										data.hasEnvApiKey
+											? 'Using server ECOBEE_API_KEY (optional override)'
+											: 'Paste your Ecobee app API key'
+									}
 									class="gw-input text-sm"
 								/>
 							</div>
@@ -310,7 +312,11 @@
 								<div class="gw-mono text-2xl font-bold tracking-widest text-[var(--color-ink)]">
 									{form.pinData.ecobeePin}
 								</div>
-								<form method="POST" action="?/verify_pin" use:enhance={enhanceAction('verify_pin')}>
+								<form
+									method="POST"
+									action="?/verify_pin"
+									{@attach enhance(enhanceAction('verify_pin'))}
+								>
 									<input type="hidden" name="auth_code" value={form.pinData.code} />
 									<input type="hidden" name="api_key" value={apiKey} />
 									<button
@@ -328,7 +334,7 @@
 							<form
 								method="POST"
 								action="?/select_thermostat"
-								use:enhance={enhanceAction('select_thermostat', { reset: false })}
+								{@attach enhance(enhanceAction('select_thermostat', { reset: false }))}
 								class="flex items-end gap-3"
 							>
 								<div class="flex-1">
@@ -409,8 +415,8 @@
 									<progress class="w-full" value={backfill.done} max={backfill.total}></progress>
 									<div>
 										{#if backfill.state === 'running'}
-											Chunk {backfill.done}/{backfill.total} · {backfill.synced} intervals saved. Keep
-											this page open while backfilling completes.
+											Chunk {backfill.done}/{backfill.total} · {backfill.synced} intervals saved.
+											Keep this page open while backfilling completes.
 										{:else}
 											{backfill.message}
 										{/if}
@@ -422,7 +428,7 @@
 						<form
 							method="POST"
 							action="?/disconnect"
-							use:enhance={enhanceAction('disconnect')}
+							{@attach enhance(enhanceAction('disconnect'))}
 							class="border-t border-[var(--color-border)] pt-3"
 						>
 							<button
@@ -441,15 +447,17 @@
 					<div class="border-t border-[var(--color-border)] pt-4">
 						<h3 class="gw-h3">Zero-API-Key CSV Upload</h3>
 						<p class="mt-1 text-xs text-[var(--color-ink-muted)]">
-							Export runtime data from <code class="gw-mono"
-								>ecobee.com &rarr; Home IQ &rarr; System Monitor &rarr; Download Data</code
-							> and upload below.
+							Export runtime data from
+							<code class="gw-mono">
+								ecobee.com &rarr; Home IQ &rarr; System Monitor &rarr; Download Data
+							</code>
+							and upload below.
 						</p>
 						<form
 							method="POST"
 							action="?/upload_csv"
 							enctype="multipart/form-data"
-							use:enhance={enhanceAction('upload_csv')}
+							{@attach enhance(enhanceAction('upload_csv'))}
 							class="mt-3 space-y-3"
 						>
 							<div>
@@ -488,7 +496,7 @@
 						<form
 							method="POST"
 							action="?/auto_calibrate"
-							use:enhance={enhanceAction('auto_calibrate', { reset: false })}
+							{@attach enhance(enhanceAction('auto_calibrate', { reset: false }))}
 						>
 							<button
 								type="submit"
@@ -554,7 +562,7 @@
 					<form
 						method="POST"
 						action="?/save_profile"
-						use:enhance={enhanceAction('save_profile', { reset: false })}
+						{@attach enhance(enhanceAction('save_profile', { reset: false }))}
 						class="space-y-4"
 					>
 						<div class="grid grid-cols-2 gap-4">

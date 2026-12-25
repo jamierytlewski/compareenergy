@@ -119,11 +119,13 @@
 			{#if !data.providers.google && !data.providers.github}
 				<div class="gw-alert gw-alert-warn text-xs">
 					<div>
-						No OAuth providers configured yet. Set <code class="gw-mono">GOOGLE_CLIENT_ID</code
-						>/<code class="gw-mono">GOOGLE_CLIENT_SECRET</code>
-						or <code class="gw-mono">GITHUB_CLIENT_ID</code>/<code class="gw-mono"
-							>GITHUB_CLIENT_SECRET</code
-						>
+						No OAuth providers configured yet. Set
+						<code class="gw-mono">GOOGLE_CLIENT_ID</code>/<code class="gw-mono">
+							GOOGLE_CLIENT_SECRET
+						</code>
+						or <code class="gw-mono">GITHUB_CLIENT_ID</code>/<code class="gw-mono">
+							GITHUB_CLIENT_SECRET
+						</code>
 						in your Worker secrets or <code class="gw-mono">.env</code>.
 					</div>
 				</div>

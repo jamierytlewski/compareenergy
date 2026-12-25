@@ -506,11 +506,14 @@
 				<span class="sr-only">Loading meter reconciliation data</span>
 				{#each [1, 2, 3] as row (row)}
 					<div class="flex animate-pulse gap-3" aria-hidden="true">
-						<span class="h-8 flex-1 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
+						<span
+							class="h-8 flex-1 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
 						></span>
-						<span class="h-8 w-24 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
+						<span
+							class="h-8 w-24 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
 						></span>
-						<span class="h-8 w-32 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
+						<span
+							class="h-8 w-32 rounded-[var(--radius-sm)] bg-[var(--color-surface-subtle)]"
 						></span>
 					</div>
 				{/each}
@@ -569,7 +572,8 @@
 									</td>
 									<td data-label="Tesla Grid" class="gw-mono text-right">
 										{#if rec.tesla.hasData}
-											{rec.tesla.gridImportKwh.toFixed(1)} / {rec.tesla.gridExportKwh.toFixed(1)} kWh
+											{rec.tesla.gridImportKwh.toFixed(1)} /
+											{rec.tesla.gridExportKwh.toFixed(1)} kWh
 										{:else}
 											<span class="text-[var(--color-ink-faint)]">No data</span>
 										{/if}
@@ -639,7 +643,8 @@
 				No utility bills uploaded for this site yet.
 				<a href="/bills" class="ml-1 font-semibold text-[var(--color-accent-text)] hover:underline">
 					Upload a bill here
-				</a> to start tracking savings.
+				</a>
+				to start tracking savings.
 			</div>
 		{:else}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -785,7 +790,8 @@
 						rows="2"
 						bind:value={incentiveNotes}
 						placeholder="e.g. 30% Federal ITC ($10,500) + $500 utility battery rebate"
-						class="gw-textarea text-sm"></textarea>
+						class="gw-textarea text-sm"
+					></textarea>
 				</div>
 
 				<div class="flex justify-end gap-2 border-t border-[var(--color-border)] pt-4">
